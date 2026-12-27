@@ -194,6 +194,10 @@ function viewPractice() {
   <details id="pMore" class="more"><summary>בחירה מדויקת: נושא, סוג וכמות</summary><div class="pick">${sel('course', 'קורס', [['', 'כל הקורסים'], ...cs.map(c => [c.id, c.name + (active(c) ? '' : ` (${termName(termOf(c))})`)])])}${ts.length ? sel('topic', 'נושא', [['', 'כל הנושאים'], ...ts.map(t => [t.id, t.name])]) : ''}${sel('type', 'סוג שאלה', [['', 'הכול מעורבב'], ...Object.entries(TYPES)])}${sel('status', 'אילו שאלות', [['', 'כולן'], ['new', 'שעוד לא סימנתי'], ['fix', 'לחיזוק ולא הצלחתי'], ['failed', 'רק לא הצלחתי'], ['knew', 'שכבר ידעתי']])}${sel('n', 'כמה', [[5, '5'], [10, '10'], [20, '20'], [0, 'הכול']])}</div>
   <div class="row"><button class="pri" data-act="start" ${n ? '' : 'disabled'}>התחלה</button><span>${n === 1 ? 'שאלה אחת מתאימה' : n + ' שאלות מתאימות'}</span></div></details>${cs.every(c => c.sample) ? '<p class="sample">השאלות כרגע הן לדוגמה, על שיטות למידה. שאלות מהקורסים שלך ייכנסו אחרי שיגיעו החומרים.</p>' : ''}` : '<p>אין עדיין שאלות. הן ייכנסו לכאן קורס אחרי קורס.</p>'}</section>`;
 }
+// טקסט של כמה שורות (תרגיל חישוב): רשימת נתונים, ושורות של "סעיף: סכום" כמו בדוח
+const lineList = l => `<ul class="lines">${l.map(x => { const m = /^([^`.]+): (\(?-?[\d,.]+\)?%?)$/.exec(x); return m ? `<li class="sum"><span>${esc(m[1])}</span><b dir="ltr">${esc(m[2])}</b></li>` : `<li>${Mth.html(x)}</li>`; }).join('')}</ul>`;
+const qHTML = s => { const l = String(s).split('\n').filter(x => x.trim()); return l.length < 4 ? `<h2 id="qh" tabindex="-1">${Mth.html(s)}</h2>` : `<h2 id="qh" tabindex="-1">${Mth.html(l[0])}</h2>${lineList(l.slice(1, -1))}<p class="ask">${Mth.html(l.at(-1))}</p>`; };
+const aHTML = s => { const l = String(s).split('\n').filter(x => x.trim()); return l.length < 3 ? `<p class="big" style="font-size:21px">${Mth.html(s)}</p>` : lineList(l); };
 function viewQ(R) {
   const r = R.q[R.i], q = find(r); if (!q) { R.i++; return viewPractice(); }
   const opts = q.type === 'tf' ? ['נכון', 'לא נכון'] : q.options || [], right = q.type === 'tf' ? (q.answer ? 0 : 1) : q.answer, prev = markOf(r.c, q.id)?.s;
@@ -201,9 +205,9 @@ function viewQ(R) {
   return `<section class="card q"><div class="row sp"><span><b>${esc(D.courses[r.c]?.name)}</b><br><small>${esc(TYPES[q.type])}${topicName(r.c, q.topic) ? ', ' + esc(topicName(r.c, q.topic)) : ''}</small></span><span>${R.i + 1} מתוך ${R.q.length}</span></div>
   <div class="bar" style="margin-top:12px;height:8px" aria-hidden="true"><i style="width:${R.i / R.q.length * 100}%;background:var(--btn)"></i></div>
   <p class="row" style="margin-top:14px">${sampleTag(r.c)}${prev ? `<span class="tag ${MARK[prev][1]}">בפעם הקודמת: ${MARK[prev][0]}</span>` : ''}</p>
-  <h2 id="qh" tabindex="-1">${Mth.html(q.q)}</h2>
+  ${qHTML(q.q)}
   ${q.type === 'card' ? (R.open ? '' : '<button class="pri" data-act="open">הצגת התשובה</button>') : `<div class="opts">${opts.map((o, i) => `<button data-act="pick" data-i="${i}" ${R.open ? 'disabled' : ''} class="${R.open ? (i === right ? 'good' : i === R.pick ? 'wrong' : '') : ''}">${Mth.html(o)}</button>`).join('')}</div>`}
-  ${R.open ? `<div class="ans stack" id="ans" tabindex="-1">${q.type === 'card' ? `<p class="big" style="font-size:21px">${Mth.html(q.answer)}</p>` : `<h3>${R.pick === right ? 'תשובה נכונה' : R.pick === null ? 'התשובה: ' + Mth.html(opts[right]) : 'לא נכון. התשובה: ' + Mth.html(opts[right])}</h3>`}${q.why ? `<p>${Mth.html(q.why)}</p>` : ''}
+  ${R.open ? `<div class="ans stack" id="ans" tabindex="-1">${q.type === 'card' ? aHTML(q.answer) : `<h3>${R.pick === right ? 'תשובה נכונה' : R.pick === null ? 'התשובה: ' + Mth.html(opts[right]) : 'לא נכון. התשובה: ' + Mth.html(opts[right])}</h3>`}${q.why ? `<p>${Mth.html(q.why)}</p>` : ''}
   <p class="src"><b>סימוכין:</b> <bdi>${esc(s.doc)}</bdi>${s.page ? `, עמ׳ <bdi dir="ltr">${esc(s.page)}</bdi>` : ''}${s.note ? `. ${esc(s.note)}` : ''}${/^https:\/\//.test(s.url || '') ? ` <a href="${esc(s.url)}" target="_blank" rel="noopener">למקור</a>` : ''}</p></div>
   <div class="marks" role="group" aria-label="איך היה?">${Object.entries(MARK).map(([k, [t, c]]) => `<button class="${c}" data-act="mark" data-k="${k}">${t}</button>`).join('')}</div>` : `<div class="row" style="margin-top:18px"><button data-act="skip">לא יודעת, הלאה</button></div>`}
   <p style="margin-top:20px"><button class="sq" data-act="end">סיום הסבב</button></p></section>`;
@@ -237,6 +241,16 @@ function viewCourses() {
   <section class="band">${terms.map(t => { const l = mine.filter(c => termOf(c) === t), a = average(l), body = l.map(courseHTML).join('') || '<p>אין עדיין קורסים בסמסטר הזה.</p>', head = `${termName(t)}${a != null ? `, ממוצע ${a}` : ''}`; return t === cur ? (terms.length > 1 ? `<h2 class="termh">${head}</h2>` : '') + body : `<details class="more" id="term-${t}"><summary>${head} (${l.length === 1 ? 'קורס אחד' : l.length + ' קורסים'})</summary>${body}<p><button data-act="useTerm" data-id="${t}">להפוך לסמסטר הנוכחי</button></p></details>`; }).join('')}</section>`;
 }
 
+/* ---------- כפתור צף לצמצום קורס פתוח ארוך ---------- */
+const fold = document.createElement('button'); fold.id = 'fold'; fold.hidden = true; document.body.append(fold);
+let folding = null;
+function foldCheck() {
+  folding = [...document.querySelectorAll('details.course[open]')].find(d => { const r = d.getBoundingClientRect(); return r.top < -60 && r.bottom > innerHeight * .4; }) || null;
+  fold.hidden = !folding || !!document.querySelector('dialog[open]'); const t = folding && 'צמצום ' + folding.querySelector('summary b').textContent; if (t && fold.textContent !== t) fold.textContent = t;
+}
+fold.onclick = () => { const d = folding; if (!d) return; d.open = false; d.scrollIntoView({ block: 'center' }); d.querySelector('summary').focus({ preventScroll: true }); foldCheck(); };
+addEventListener('scroll', foldCheck, { passive: true }); addEventListener('resize', foldCheck); document.addEventListener('toggle', foldCheck, true);
+
 /* ---------- הגדרות וספרייה ---------- */
 function settingsHTML() {
   const S = settings(), P = prefs(), h = m => m === 60 ? 'שעה' : `${m / 60} שעות`, row = (a, b) => `<div><dt>${a}</dt><dd>${b}</dd></div>`;
@@ -252,13 +266,13 @@ window.Library?.onChange(() => { if (ready && UI.tab === 'print') render(); });
 function viewPrint() {
   const p = UI.pdf, ck = (k, t) => `<label><input type="checkbox" id="pd-${k}" data-ch="pdf" data-k="${k}" ${p[k] ? 'checked' : ''}>${t}</label>`;
   return `<section class="hero band"><h1>עוד</h1></section>
-  ${settingsHTML()}${libraryHTML()}
+  ${libraryHTML()}
   <section class="band two"><div class="card stack"><h2>ללמוד על נייר</h2><p>קובץ PDF אחד עם כל מה שמסומן כאן, בגודל A4.</p><div class="checks">${ck('plan', 'הלו"ז כצ\'ק ליסט')}${ck('how', 'איך לומדים בכל סוג משימה')}${ck('q', 'שאלות אמריקאיות ונכון / לא נכון')}${ck('a', 'תשובות עם הסבר וסימוכין, בסוף הקובץ')}${ck('cards', 'כרטיסיות')}</div>
   <div class="pick"><label>קורס<select id="pd-course" data-ch="pdf" data-k="course"><option value="">כל הקורסים של הסמסטר</option>${allCourses().map(c => `<option value="${esc(c.id)}" ${p.course === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
   <label>אילו שאלות<select id="pd-only" data-ch="pdf" data-k="only"><option value="">כולן</option><option value="fix" ${p.only ? 'selected' : ''}>רק לחיזוק ולא הצלחתי</option></select></label></div>
   <button class="pri" data-act="pdf" ${UI.busy || !downloads ? 'disabled' : ''}>${UI.busy ? 'מכין את הקובץ' : 'הורדת PDF'}</button>${downloads ? '' : '<p><small>ההורדה לא זמינה בדפדפן הזה.</small></p>'}</div>
   <div class="card stack">${installHTML()}<h2>האפליקציה</h2><p class="row">${window.Platform ? '<button data-act="device">סנכרון והקוד שלי</button><button data-act="update">בדיקת עדכון</button>' : ''}</p>
-  <h2>הלו"ז ביומן גוגל</h2><p>הקובץ מכיל את כל משימות הלמידה עם השעות שלהן. שום דבר לא נכנס ליומן עד שאת מייבאת אותו בעצמך.</p><p>במחשב: יומן גוגל, הגדרות, ייבוא וייצוא, בחירת הקובץ. כדאי לייבא ליומן חדש בשם "למידה", כדי שיהיה קל להחליף אותו אם הלו"ז משתנה.</p><button data-act="ics" ${downloads ? '' : 'disabled'}>הורדת קובץ ליומן</button></div></section>${allCourses().some(c => c.sample) ? `<section class="band samples"><h2>איך לומדים יעיל</h2><p class="dim">קורס לדוגמה על שיטות למידה.</p>${allCourses().filter(c => c.sample).map(courseHTML).join('')}</section>` : ''}`;
+  <h2>הלו"ז ביומן גוגל</h2><p>הקובץ מכיל את כל משימות הלמידה עם השעות שלהן. שום דבר לא נכנס ליומן עד שאת מייבאת אותו בעצמך.</p><p>במחשב: יומן גוגל, הגדרות, ייבוא וייצוא, בחירת הקובץ. כדאי לייבא ליומן חדש בשם "למידה", כדי שיהיה קל להחליף אותו אם הלו"ז משתנה.</p><button data-act="ics" ${downloads ? '' : 'disabled'}>הורדת קובץ ליומן</button></div></section>${settingsHTML()}${allCourses().some(c => c.sample) ? `<section class="band samples"><h2>איך לומדים יעיל</h2><p class="dim">קורס לדוגמה על שיטות למידה.</p>${allCourses().filter(c => c.sample).map(courseHTML).join('')}</section>` : ''}`;
 }
 async function save(filename, data) {
   try { await downloads.save({ filename, data }); toast('הקובץ מוכן.'); }

@@ -27,7 +27,7 @@
   const vars = s => s.replace(/-/g, '\u2212').split(/([A-Za-z]+)/).filter(x => x).map(x => [x, /^[A-Za-z]/.test(x) && !UPRIGHT.test(x)]);
   const BRACE = '<svg class="br" viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true"><path d="M9 1C4 1 6 14 6 30S5 48 1 50C5 52 6 54 6 70S4 99 9 99"/></svg>';
   const html = (n, top) => n.map(x => {
-    if (typeof x === 'string') return vars(x).map(([s, it]) => it ? `<i>${s}</i>` : top ? esc(s).replace(/=/g, '=<wbr>') : esc(s)).join('');
+    if (typeof x === 'string') return vars(x).map(([s, it]) => it ? `<i>${s}</i>` : top ? esc(s).replace(/=/g, '=<wbr>').replace(/([\w)])([+\u2212])/g, '$1<wbr>$2') : esc(s)).join('');
     if (x.rows) return `<span class="mx ${x.t}">${x.t === 'sys' ? BRACE : ''}${x.rows.map(r => `<span>${r.map(c => `<span>${html(c)}</span>`).join('')}</span>`).join('')}</span>`;
     if (x.t === 'frac') return `<span class="fr"><span>${html(x.a)}</span><span>${html(x.b)}</span></span>`;
     if (x.t === 'sup' || x.t === 'sub') return `<${x.t}>${html(x.a)}</${x.t}>`;
