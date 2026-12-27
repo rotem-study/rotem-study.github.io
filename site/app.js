@@ -122,7 +122,7 @@ function changesCard() {
 // הודעות קורסים שהסקריפט בתיבת האוניברסיטה מצא
 function mailCard() {
   const m = D.meta.mail, l = (m?.items || []).filter(x => x.at > (m.seen || 0)).reverse(); if (!l.length) return '';
-  const row = x => `<details class="msg" id="ml-${esc(x.id)}"><summary><b>${esc(x.t || 'בלי נושא')}</b><small>${esc(x.f)}, ${heDate(E.iso(new Date(x.at)), false)}</small></summary><p>${esc(x.x)}</p></details>`;
+  const row = x => `<details class="msg" id="ml-${esc(x.id)}"><summary><b>${esc((x.t || '').replace(/^\d{6,}\s*-\s*/, '') || 'בלי נושא')}</b><small>${/moodle/i.test(x.f) ? 'מודל' : esc(x.f)}, ${heDate(E.iso(new Date(x.at)), false)}</small></summary><p>${esc(x.x)}</p></details>`;
   return `<section class="card wide news"><h2>חדש במייל האוניברסיטה</h2>${l.slice(0, 3).map(row).join('')}${l.length > 3 ? `<details class="more" id="ml-more"><summary>עוד ${l.length - 3}</summary>${l.slice(3).map(row).join('')}</details>` : ''}<p class="row"><button class="pri" data-act="mailSeen">קראתי</button></p></section>`;
 }
 const movedExams = () => courseList().filter(c => c.cal).map(c => { const e = (D.meta.calendar?.events || []).find(e => e.t === c.cal); return e && (e.d !== c.exam || (c.time && e.s !== c.time)) ? [c, e] : null; }).filter(Boolean);
