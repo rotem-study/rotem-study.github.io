@@ -65,3 +65,11 @@ test('סריקת היומן: בסיס שקט, ואז נוסף, הוזז וירד
   const r = read(); assert.equal(r.length, 1); assert.equal(r[0].p, 'meta/changes'); assert.deepEqual(r[0].v.items.map(x => x.k + ':' + x.t).sort(), ['gone:תרגול', 'moved:חוזר', 'moved:שיעור', 'new:חדש']);
   list.length = 0; assert.throws(() => s.run('scan()'), /ריק/); assert.equal(read()[0].v.items.length, 4);
 });
+test('מייל: רק עם הסוד הנכון, בלי כפילויות, ובלי גישה לשום דבר אחר', () => {
+  const s = ready(), sec = 'm'.repeat(64), hash = require('crypto').createHash('sha256').update(sec).digest('hex'), it = i => ({ id: 'x' + i, t: 'הודעה\n' + i, f: 'מודל', x: 'א'.repeat(900), at: i });
+  assert.equal(s.post({ action: 'mail', secret: '', items: [it(1)] }).error, 'auth');
+  s.run(`SETUP.mailHash = '${hash}'; setup()`); assert.equal(s.post({ action: 'mail', secret: 'no', items: [it(1)] }).error, 'auth');
+  assert.ok(s.post({ action: 'mail', secret: sec, items: [it(2), it(1)] }).ok); assert.ok(s.post({ action: 'mail', secret: sec, items: [it(2), it(3)] }).ok);
+  const v = s.post({ action: 'sync', since: 0, token: s.token }).changes.find(c => c.p === 'meta/mail').v; assert.deepEqual(v.items.map(x => x.id), ['x1', 'x2', 'x3']); assert.equal(v.items[0].t, 'הודעה 1'); assert.equal(v.items[0].x.length, 240);
+  assert.equal(s.post({ action: 'sync', since: 0, token: sec }).error, 'auth');
+});

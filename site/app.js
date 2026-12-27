@@ -118,6 +118,12 @@ function changesCard() {
   const when = x => `${heDate(x.d)} ב-${esc(x.s)}`, line = x => x.k === 'new' ? `נוסף: ${esc(x.t)}, ${when(x)}` : x.k === 'gone' ? `ירד מהיומן: ${esc(x.t)}, ${when(x)}` : `השתנה: ${esc(x.t)}, עכשיו ${when(x)} (היה ${heDate(x.was[0], false)} ב-${esc(x.was[1])})`;
   return `<section class="card wide news"><h2>מה השתנה ביומן</h2><ul>${l.slice(-6).reverse().map(x => `<li>${line(x)}</li>`).join('')}</ul>${l.length > 6 ? `<p class="dim">ועוד ${l.length - 6}.</p>` : ''}<p class="row"><button class="pri" data-act="seen">הבנתי</button><button data-act="tab" data-t="plan">לפתוח את הלו"ז</button></p></section>`;
 }
+// הודעות קורסים שהסקריפט בתיבת האוניברסיטה מצא
+function mailCard() {
+  const m = D.meta.mail, l = (m?.items || []).filter(x => x.at > (m.seen || 0)).reverse(); if (!l.length) return '';
+  const row = x => `<details class="msg" id="ml-${esc(x.id)}"><summary><b>${esc(x.t || 'בלי נושא')}</b><small>${esc(x.f)}, ${heDate(E.iso(new Date(x.at)), false)}</small></summary><p>${esc(x.x)}</p></details>`;
+  return `<section class="card wide news"><h2>חדש במייל האוניברסיטה</h2>${l.slice(0, 3).map(row).join('')}${l.length > 3 ? `<details class="more" id="ml-more"><summary>עוד ${l.length - 3}</summary>${l.slice(3).map(row).join('')}</details>` : ''}<p class="row"><button class="pri" data-act="mailSeen">קראתי</button></p></section>`;
+}
 const movedExams = () => courseList().filter(c => c.cal).map(c => { const e = (D.meta.calendar?.events || []).find(e => e.t === c.cal); return e && (e.d !== c.exam || (c.time && e.s !== c.time)) ? [c, e] : null; }).filter(Boolean);
 const movedHTML = () => movedExams().map(([c, e]) => `<div class="card wide news row sp"><span>ביומן המבחן ב${esc(c.name)} מופיע ב${heDate(e.d)} ב-${esc(e.s)}, ובאפליקציה ב${heDate(c.exam)}${c.time ? ` ב-${esc(c.time)}` : ''}.</span><button data-act="adopt" data-id="${esc(c.id)}">לעדכן באפליקציה</button></div>`).join('');
 function viewToday() {
@@ -126,7 +132,7 @@ function viewToday() {
   const mine = ts.filter(t => t.d === T), late = ts.filter(t => t.d < T && !t.done);
   const week = Array.from({ length: 7 }, (_, i) => E.addDays(T, i + 1)).map(d => ({ d, l: ts.filter(t => t.d === d), x: ex.filter(c => c.exam === d), ev: events().filter(e => e.d === d && e.s && !E.isExam(e.t)) }));
   const weak = courseList().flatMap(c => questions(c.id).filter(q => ['weak', 'failed'].includes(markOf(c.id, q.id)?.s))).length;
-  return `<div class="home">${changesCard()}${movedHTML()}${nextCard(T, S, next, ts)}
+  return `<div class="home">${changesCard()}${movedHTML()}${mailCard()}${nextCard(T, S, next, ts)}
   <section class="card today"><div class="row sp"><h2>היום</h2><span class="dim">${heDate(T)}</span></div>${mine.length ? `<p class="dim">${doneOf(mine).length ? `סיימת ${doneOf(mine).length} מתוך ${mine.length}` : `${dur(sum(mine))} של למידה`}</p>${mine.map(t => taskHTML(t)).join('')}` : `<p>אין למידה מתוכננת להיום. אפשר בכל זאת לתרגל קצת.</p>`}
   <p class="row"><button class="pri" data-act="quick">תרגול קצר, 10 שאלות</button>${weak ? `<button data-act="fix">לחזק ${weak === 1 ? 'שאלה אחת שסימנתי' : `${weak} שסימנתי`}</button>` : ''}</p>
   ${late.length ? `<details id="late" class="more"><summary>נשאר מהימים הקודמים (${late.length})</summary>${late.map(t => taskHTML(t, true)).join('')}</details>` : ''}</section>
@@ -180,7 +186,7 @@ function startRound(P) {
 const sampleTag = cid => D.courses[cid]?.sample ? '<span class="sample">תוכן לדוגמה, לא מהקורסים שלך</span>' : '';
 function viewPractice() {
   const R = UI.R; if (R) return R.i >= R.q.length ? viewEnd(R) : viewQ(R);
-  const P = UI.P, cs = allCourses().filter(c => questions(c.id).length), now = cs.filter(c => active(c) && !c.sample), weak = pool({ status: 'fix' }).length, n = pool(P).length, ts = P.course ? D.courses[P.course]?.topics || [] : [];
+  const P = UI.P, cs = allCourses().filter(c => !c.sample && questions(c.id).length), now = cs.filter(c => active(c) && !c.sample), weak = pool({ status: 'fix' }).length, n = pool(P).length, ts = P.course ? D.courses[P.course]?.topics || [] : [];
   const sel = (id, label, opts) => `<label>${label}<select id="p-${id}" data-ch="P" data-k="${id}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(P[id]) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
   return `<section class="hero band"><h1>מה מתרגלים?</h1><p>לחיצה מתחילה סבב של 10 שאלות.</p></section>
   <section class="band stack">${cs.length ? `<div class="go">${weak ? `<button data-act="fix"><b>מה שסימנתי לחזק</b><small>${weak === 1 ? 'שאלה אחת' : weak + ' שאלות'}</small></button>` : ''}${now.map(c => `<button data-act="ten" data-id="${esc(c.id)}"><b>${dot(c.id)}${esc(c.name)}</b><small>${questions(c.id).filter(q => markOf(c.id, q.id)?.s === 'knew').length} מתוך ${questions(c.id).length} כבר ידעתי</small></button>`).join('')}${courseList().filter(c => !c.sample && !questions(c.id).length).map(c => `<div class="none"><b>${dot(c.id)}${esc(c.name)}</b><small>עוד אין שאלות</small></div>`).join('')}${now.length > 1 ? '<button data-act="quick"><b>מעורבב</b><small>מכל הקורסים</small></button>' : ''}</div>
@@ -225,21 +231,21 @@ function courseHTML(c) {
   ${c.materials ? `<p><small>במודל: ${esc(c.materials)}</small></p>` : ''}</div></details>`;
 }
 function viewCourses() {
-  const cur = termNow(), terms = [...new Set([cur, ...allCourses().map(termOf)])].sort().reverse(), graded = allCourses().filter(c => c.grade != null), avg = average(graded), miss = graded.filter(c => !c.credits).length;
+  const cur = termNow(), mine = allCourses().filter(c => !c.sample), terms = [...new Set([cur, ...mine.map(termOf)])].sort().reverse(), graded = allCourses().filter(c => c.grade != null), avg = average(graded), miss = graded.filter(c => !c.credits).length;
   return `<section class="hero band row sp"><div><h1>הקורסים שלי</h1><p>${termName(cur)}${avg != null ? `. ממוצע התואר עד עכשיו: ${avg}` : ''}</p>${miss ? `<p><small>${miss === 1 ? 'קורס אחד עם ציון לא נכנס' : `${miss} קורסים עם ציון לא נכנסו`} לממוצע, כי חסרות נקודות זכות.</small></p>` : ''}</div><div class="row"><button class="pri" data-act="course">הוספת קורס</button><button data-act="term">סמסטר חדש</button></div></section>
-  <section class="band">${terms.map(t => { const l = allCourses().filter(c => termOf(c) === t), a = average(l), body = l.map(courseHTML).join('') || '<p>אין עדיין קורסים בסמסטר הזה.</p>', head = `${termName(t)}${a != null ? `, ממוצע ${a}` : ''}`; return t === cur ? (terms.length > 1 ? `<h2 class="termh">${head}</h2>` : '') + body : `<details class="more" id="term-${t}"><summary>${head} (${l.length === 1 ? 'קורס אחד' : l.length + ' קורסים'})</summary>${body}<p><button data-act="useTerm" data-id="${t}">להפוך לסמסטר הנוכחי</button></p></details>`; }).join('')}</section>`;
+  <section class="band">${terms.map(t => { const l = mine.filter(c => termOf(c) === t), a = average(l), body = l.map(courseHTML).join('') || '<p>אין עדיין קורסים בסמסטר הזה.</p>', head = `${termName(t)}${a != null ? `, ממוצע ${a}` : ''}`; return t === cur ? (terms.length > 1 ? `<h2 class="termh">${head}</h2>` : '') + body : `<details class="more" id="term-${t}"><summary>${head} (${l.length === 1 ? 'קורס אחד' : l.length + ' קורסים'})</summary>${body}<p><button data-act="useTerm" data-id="${t}">להפוך לסמסטר הנוכחי</button></p></details>`; }).join('')}</section>`;
 }
 
 /* ---------- הדפסה ---------- */
 function viewPrint() {
   const p = UI.pdf, ck = (k, t) => `<label><input type="checkbox" id="pd-${k}" data-ch="pdf" data-k="${k}" ${p[k] ? 'checked' : ''}>${t}</label>`;
-  return `<section class="hero band"><h1>הדפסה והגדרות</h1></section>
+  return `<section class="hero band"><h1>עוד</h1></section>
   <section class="band two"><div class="card stack"><h2>ללמוד על נייר</h2><p>קובץ PDF אחד עם כל מה שמסומן כאן, בגודל A4.</p><div class="checks">${ck('plan', 'הלו"ז כצ\'ק ליסט')}${ck('how', 'איך לומדים בכל סוג משימה')}${ck('q', 'שאלות אמריקאיות ונכון / לא נכון')}${ck('a', 'תשובות עם הסבר וסימוכין, בסוף הקובץ')}${ck('cards', 'כרטיסיות')}</div>
   <div class="pick"><label>קורס<select id="pd-course" data-ch="pdf" data-k="course"><option value="">כל הקורסים של הסמסטר</option>${allCourses().map(c => `<option value="${esc(c.id)}" ${p.course === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
   <label>אילו שאלות<select id="pd-only" data-ch="pdf" data-k="only"><option value="">כולן</option><option value="fix" ${p.only ? 'selected' : ''}>רק לחיזוק ולא הצלחתי</option></select></label></div>
   <button class="pri" data-act="pdf" ${UI.busy || !downloads ? 'disabled' : ''}>${UI.busy ? 'מכין את הקובץ' : 'הורדת PDF'}</button>${downloads ? '' : '<p><small>ההורדה לא זמינה בדפדפן הזה.</small></p>'}</div>
   <div class="card stack">${installHTML()}<h2>האפליקציה</h2><p>${termName(termNow())}</p><p class="row"><button data-act="term">מעבר לסמסטר אחר</button>${window.Platform ? '<button data-act="device">סנכרון והקוד שלי</button><button data-act="update">בדיקת עדכון</button>' : ''}</p>
-  <h2>הלו"ז ביומן גוגל</h2><p>הקובץ מכיל את כל משימות הלמידה עם השעות שלהן. שום דבר לא נכנס ליומן עד שאת מייבאת אותו בעצמך.</p><p>במחשב: יומן גוגל, הגדרות, ייבוא וייצוא, בחירת הקובץ. כדאי לייבא ליומן חדש בשם "למידה", כדי שיהיה קל להחליף אותו אם הלו"ז משתנה.</p><button data-act="ics" ${downloads ? '' : 'disabled'}>הורדת קובץ ליומן</button></div></section>`;
+  <h2>הלו"ז ביומן גוגל</h2><p>הקובץ מכיל את כל משימות הלמידה עם השעות שלהן. שום דבר לא נכנס ליומן עד שאת מייבאת אותו בעצמך.</p><p>במחשב: יומן גוגל, הגדרות, ייבוא וייצוא, בחירת הקובץ. כדאי לייבא ליומן חדש בשם "למידה", כדי שיהיה קל להחליף אותו אם הלו"ז משתנה.</p><button data-act="ics" ${downloads ? '' : 'disabled'}>הורדת קובץ ליומן</button></div></section>${allCourses().some(c => c.sample) ? `<section class="band samples"><h2>איך לומדים יעיל</h2><p class="dim">קורס לדוגמה על שיטות למידה.</p>${allCourses().filter(c => c.sample).map(courseHTML).join('')}</section>` : ''}`;
 }
 async function save(filename, data) {
   try { await downloads.save({ filename, data }); toast('הקובץ מוכן.'); }
@@ -386,6 +392,7 @@ const ACT = {
   unlimit: el => { const l = D.limits[el.dataset.id]; put('limits', l.id, null); toast('האילוץ הוסר.', () => put('limits', l.id, l)); render(); },
   adopt: el => { const c = D.courses[el.dataset.id], e = D.meta.calendar.events.find(e => e.t === c.cal); put('courses', c.id, { ...c, exam: e.d, time: e.s, end: e.e }); toast('התאריך עודכן. כדאי לבנות את הלו"ז מחדש.', () => put('courses', c.id, c)); render(); },
   del: () => { const o = openDlg, coll = o.type === 'task' ? 'tasks' : 'courses', old = D[coll][o.id]; put(coll, o.id, null); closeDlg(); toast('נמחק מהאתר.', () => put(coll, o.id, old)); render(); },
+  mailSeen: () => { const m = D.meta.mail; put('meta', 'mail', { ...m, seen: Math.max(...m.items.map(x => x.at)) }); toast('סומן.', () => put('meta', 'mail', m)); render(); },
   seen: () => { const c = D.meta.changes; put('meta', 'changes', { ...c, seen: Date.now() }); toast('סומן.', () => put('meta', 'changes', c)); render(); }, start: () => startRound(UI.P), quick: () => startRound({ n: 10 }), ten: el => startRound({ course: el.dataset.id, n: 10 }), only: el => { UI.filter = el.dataset.id; UI.week = weekStart(taskList().find(t => t.course === el.dataset.id && t.d >= today())?.d || today()); go('plan'); },
   term: () => dialog({ type: 'term' }), useTerm: el => { useTerm(el.dataset.id); render(); }, device: () => window.Platform.device(), update: async () => toast(await window.Platform.check() ? 'יש גרסה חדשה. אפשר לרענן מהכפתור למעלה.' : navigator.onLine ? 'זו הגרסה האחרונה.' : 'אין אינטרנט, אז אי אפשר לבדוק כרגע.'),
   fix: () => startRound({ status: 'fix', n: 0 }), drill: el => { startRound({ course: el.dataset.id, n: 10 }); },

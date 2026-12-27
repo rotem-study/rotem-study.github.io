@@ -8,7 +8,7 @@
   const mins = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
   const hhmm = n => `${pad(Math.floor(n / 60))}:${pad(n % 60)}`;
 
-  const DEFAULTS = { start: '2027-01-02', examFrom: '2027-01-19', wd: 120, we: 240, full: 480, dayStart: '09:00', dayEnd: '21:30' };
+  const DEFAULTS = { start: '2027-01-02', examFrom: '2027-01-19', wd: 120, we: 240, full: 480, dayStart: '09:00', dayEnd: '20:00' };
   // משימות לימוד שוטפות שכבר רשומות ביומן: מתקופת המבחנים והלאה הן לא חוסמות זמן
   const OWN_STUDY = /^(מטלה|צפייה|קריאת סיכום)/;
   const isExam = t => /מועד\s*[אב]/.test(t);

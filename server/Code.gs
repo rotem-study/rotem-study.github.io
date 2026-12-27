@@ -1,7 +1,7 @@
 // רץ בחשבון גוגל של בעלת האפליקציה. שומר את הלו"ז והסימונים, וקורא מהיומן.
 // ההרשאה ליומן היא calendar.readonly (ראי appsscript.json): הסקריפט לא יכול ליצור, לשנות או למחוק אירועים.
 // התקנה: ממלאים את SETUP, מריצים את setup מהעורך ופורסים כאפליקציית אינטרנט.
-var SETUP = { calendar: '', keyHash: '' }; // שם היומן, ו-SHA-256 של מפתח החומר. הסודות עצמם לא נכתבים בקוד
+var SETUP = { calendar: '', keyHash: '', mailHash: '' }; // שם היומן, ו-SHA-256 של מפתח החומר. הסודות עצמם לא נכתבים בקוד
 var MAX_TRIES = 10; // ניסיונות שגויים של הקוד הקצר, ואז נעילה עד שמכשיר שכבר מחובר בוחר קוד מחדש
 var CHUNK = 2800; // ערך אחד מוגבל ל-9KB, ותו בעברית תופס עד 3 בתים
 
@@ -9,7 +9,7 @@ function setup() {
   var P = PropertiesService.getScriptProperties(), cals = CalendarApp.getCalendarsByName(SETUP.calendar);
   if (cals.length !== 1) throw new Error('נמצאו ' + cals.length + ' יומנים בשם הזה');
   if (!/^[0-9a-f]{64}$/.test(SETUP.keyHash)) throw new Error('חסר SETUP.keyHash');
-  P.setProperty('CALENDAR_ID', cals[0].getId()); P.setProperty('KEY_HASH', SETUP.keyHash);
+  P.setProperty('CALENDAR_ID', cals[0].getId()); P.setProperty('KEY_HASH', SETUP.keyHash); P.setProperty('MAIL_HASH', SETUP.mailHash || '');
   if (!P.getProperty('TOKEN')) P.setProperty('TOKEN', random_());
   console.log('מוכן');
 }
@@ -46,12 +46,28 @@ function doPost(e) {
     var q = JSON.parse(e.postData.contents), P = PropertiesService.getScriptProperties(), token = P.getProperty('TOKEN');
     if (q.action === 'unlock') out = unlock_(P, q);
     else if (q.action === 'setcode') out = setCode_(P, q);
+    else if (q.action === 'mail') out = mail_(P, q);
     else if (!token || token.length < 20 || q.token !== token) out = { ok: false, error: 'auth' };
     else if (q.action === 'sync') out = sync_(P, q);
     else if (q.action === 'calendar') out = calendar_(P, q);
     else out = { ok: false, error: 'bad_request' };
   } catch (err) { console.error(err); out = { ok: false, error: 'server' }; }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// הודעות קורסים מהסקריפט שבתיבת האוניברסיטה. הסוד שלו מאפשר רק להוסיף הודעות, לא לקרוא
+function mail_(P, q) {
+  if (!P.getProperty('MAIL_HASH') || sha_(String(q.secret || '')) !== P.getProperty('MAIL_HASH')) return { ok: false, error: 'auth' };
+  var cut = function (v, n) { return String(v || '').replace(/\s+/g, ' ').trim().slice(0, n); }, lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var all = P.getProperties(), cur = read_(all, 'meta/mail'), v = (cur && cur.v) || {}, had = {}, rev = Number(all.REV || 0) + 1;
+    (v.items || []).forEach(function (x) { had[x.id] = 1; });
+    var add = (q.items || []).slice(0, 50).filter(function (x) { return x && x.id && !had[x.id]; }).map(function (x) { return { id: cut(x.id, 40), t: cut(x.t, 160), f: cut(x.f, 80), x: cut(x.x, 240), at: Number(x.at) || Date.now() }; });
+    if (!add.length) return { ok: true };
+    var items = (v.items || []).concat(add).sort(function (a, b) { return a.at - b.at; }).slice(-40);
+    write_(P, all, 'meta/mail', { v: { items: items, seen: v.seen || 0 }, t: Math.max(Date.now(), cur ? cur.t + 1 : 0), r: rev }); P.setProperty('REV', String(rev));
+    return { ok: true };
+  } finally { lock.releaseLock(); }
 }
 
 function sync_(P, q) {
