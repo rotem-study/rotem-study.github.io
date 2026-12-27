@@ -57,3 +57,11 @@ test('אחרי 10 ניסיונות ננעל גם לקוד הנכון, ובחיר
   s.post({ action: 'setcode', code: 'newcode99', k: KEY }); assert.ok(s.post({ action: 'unlock', code: 'newcode99' }).ok);
   s.run('replaceToken()'); assert.equal(s.post({ action: 'sync', since: 0, token: s.token }).error, 'auth');
 });
+test('סריקת היומן: בסיס שקט, ואז נוסף, הוזז וירד', () => {
+  const h = 36e5, base = Math.ceil(Date.now() / h) * h, ev = (i, t, k) => ({ i, t, a: base + k * h, z: base + (k + 1) * h }), list = [ev('a', 'שיעור', 24), ev('b', 'תרגול', 30), ev('c', 'מטלה', 40), ev('r', 'חוזר', 50), ev('r', 'חוזר', 218)];
+  const s = makeServer(list), read = () => s.post({ action: 'sync', since: 0, token: s.token }).changes; s.run('scan()'); assert.deepEqual(read(), []);
+  s.run('scan()'); assert.deepEqual(read(), []);
+  list.splice(0, 5, ev('a', 'שיעור', 26), ev('c', 'מטלה', 40), ev('r', 'חוזר', 50), ev('r', 'חוזר', 219), ev('d', 'חדש', 60)); s.run('scan()');
+  const r = read(); assert.equal(r.length, 1); assert.equal(r[0].p, 'meta/changes'); assert.deepEqual(r[0].v.items.map(x => x.k + ':' + x.t).sort(), ['gone:תרגול', 'moved:חוזר', 'moved:שיעור', 'new:חדש']);
+  list.length = 0; assert.throws(() => s.run('scan()'), /ריק/); assert.equal(read()[0].v.items.length, 4);
+});

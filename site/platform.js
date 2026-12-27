@@ -25,7 +25,7 @@ async function commit(list, quiet) { // list: [[path, rec]]
   if (!quiet) chan?.postMessage(list);
   for (const c of new Set(list.map(([p]) => p.split('/')[0]))) emit(c);
 }
-if (chan) chan.onmessage = e => { for (const [p, r] of e.data) r ? recs.set(p, r) : recs.delete(p); for (const c of new Set(e.data.map(([p]) => p.split('/')[0]))) emit(c); };
+if (chan) chan.onmessage = e => { if (e.data === 'code') return location.reload(); for (const [p, r] of e.data) r ? recs.set(p, r) : recs.delete(p); for (const c of new Set(e.data.map(([p]) => p.split('/')[0]))) emit(c); };
 
 const snap = c => { const docs = []; for (const [p, r] of recs) if (p.startsWith(c + '/') && r.v !== null) docs.push({ id: p.slice(c.length + 1), exists: true, data: () => r.v }); return { docs, size: docs.length, empty: !docs.length, metadata: { fromCache: false, hasPendingWrites: false } }; };
 const emit = c => (subs[c] || []).forEach(f => f(snap(c)));
@@ -154,7 +154,7 @@ async function accept(raw) {
   const c = parseCode(raw); if (!c) return false;
   cfg = c;
   try { await loadPack(); } catch { cfg = null; return false; }
-  sys.code = toCode(c); await saveSys(); run(); return true;
+  sys.code = toCode(c); await saveSys(); chan?.postMessage('code'); run(); return true;
 }
 /* ---------- חלון המכשיר: מצב סנכרון, בחירת הקוד הקצר וניתוק ---------- */
 function device() {
@@ -170,7 +170,7 @@ function device() {
     e.preventDefault(); const go = q('[type=submit]'), code = tidy(q('#devCode').value); if (go.disabled) return; if (code.length < 8) return msg(WHY.short);
     go.disabled = true; msg('שומר.');
     try {
-      const j = await post({ action: 'setcode', code, k: cfg.k }), fresh = cfg.t !== j.t; cfg = { v: 1, k: cfg.k, t: j.t }; sys.code = toCode(cfg); if (fresh) sys.since = 0; await saveSys();
+      const j = await post({ action: 'setcode', code, k: cfg.k }), fresh = cfg.t !== j.t; cfg = { v: 1, k: cfg.k, t: j.t }; sys.code = toCode(cfg); if (fresh) sys.since = 0; await saveSys(); if (fresh) chan?.postMessage('code');
       if (fresh) return location.reload(); // היומן והסנכרון מתחברים בפתיחה
       msg('הקוד הוחלף. מכשירים שכבר מחוברים נשארים מחוברים.'); q('#devCode').value = '';
     } catch (e) { msg(why(e)); }

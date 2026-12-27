@@ -68,6 +68,7 @@ function sync_(P, q) {
     var list = [];
     Object.keys(all).forEach(function (k) {
       if (k.indexOf('D:') !== 0 || k.slice(-2) !== '#0') return;
+      if (k.indexOf('D:scan/') === 0) return; // תמונת המצב של הסורק נשארת כאן
       var p = k.slice(2, -2), r = read_(all, p); if (r && r.r > (q.since || 0)) list.push({ p: p, v: r.v, t: r.t });
     });
     return { ok: true, rev: rev, changes: list };
@@ -88,6 +89,34 @@ function calendar_(P, q) {
   var tz = 'Asia/Jerusalem', f = function (d) { return { dateTime: Utilities.formatDate(d, tz, "yyyy-MM-dd'T'HH:mm:ss") }; };
   var at = function (s) { return Utilities.parseDate(s + ' 00:00', tz, 'yyyy-MM-dd HH:mm'); };
   return { ok: true, events: cal.getEvents(at(q.from), at(q.to)).filter(function (e) { return !e.isAllDayEvent(); }).map(function (e) { return { summary: e.getTitle(), start: f(e.getStartTime()), end: f(e.getEndTime()) }; }) };
+}
+
+// סריקת היומן: טיימר של Apps Script מפעיל את scan כל שעה. קורא בלבד, ומשווה לסריקה הקודמת. שינויים מגיעים לאפליקציה בסנכרון
+function scan() {
+  var P = PropertiesService.getScriptProperties(), cal = CalendarApp.getCalendarById(P.getProperty('CALENDAR_ID')), tz = 'Asia/Jerusalem', now = Date.now(), to = now + 150 * 864e5;
+  if (!cal) throw new Error('היומן לא נמצא');
+  var list = cal.getEvents(new Date(now), new Date(to)).filter(function (e) { return !e.isAllDayEvent(); }).map(function (e) { return { i: e.getId(), t: e.getTitle(), a: +e.getStartTime(), z: +e.getEndTime() }; });
+  if (!list.length) throw new Error('היומן חזר ריק, לא משווים');
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var all = P.getProperties(), old = read_(all, 'scan/calendar'), items = old ? diff_(old.list, list, now, old.to) : [];
+    write_(P, all, 'scan/calendar', { list: list, to: to });
+    if (!items.length) return;
+    var fmt = function (ms) { return [Utilities.formatDate(new Date(ms), tz, 'yyyy-MM-dd'), Utilities.formatDate(new Date(ms), tz, 'HH:mm')]; };
+    items = items.map(function (x) { var f = fmt(x.a), o = { k: x.k, t: x.t, d: f[0], s: f[1], at: now }; if (x.was) o.was = fmt(x.was); return o; });
+    var cur = read_(all, 'meta/changes'), v = (cur && cur.v) || {}, rev = Number(all.REV || 0) + 1;
+    write_(P, all, 'meta/changes', { v: { items: (v.items || []).concat(items).slice(-30), seen: v.seen || 0 }, t: Math.max(now, cur ? cur.t + 1 : 0), r: rev }); P.setProperty('REV', String(rev));
+  } finally { lock.releaseLock(); }
+}
+// רק אירועים שעוד לא היו, ובתוך הטווח ששתי הסריקות ראו. אירוע שירד ואירוע שנוסף עם אותו מזהה או שם הם העברה
+function diff_(old, list, now, to) {
+  var key = function (e) { return [e.i, e.a, e.z, e.t].join('|'); }, has = function (l) { var m = {}; l.forEach(function (e) { m[key(e)] = 1; }); return m; }, o = has(old), n = has(list);
+  var gone = old.filter(function (e) { return e.a > now && !n[key(e)]; }), add = list.filter(function (e) { return e.a > now && e.a < to && !o[key(e)]; }), out = [];
+  add.forEach(function (e) {
+    var j = -1; ['i', 't'].forEach(function (f) { if (j < 0) gone.some(function (g, x) { if (g[f] === e[f]) { j = x; return true; } }); });
+    out.push(j < 0 ? { k: 'new', t: e.t, a: e.a } : { k: 'moved', t: e.t, a: e.a, was: gone.splice(j, 1)[0].a });
+  });
+  return out.concat(gone.map(function (e) { return { k: 'gone', t: e.t, a: e.a }; }));
 }
 
 // זהה ל-site/merge.js (הבדיקות מוודאות)
