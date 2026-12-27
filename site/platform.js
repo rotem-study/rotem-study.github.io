@@ -89,6 +89,7 @@ async function sync() {
   syncing = false; status(); if (again) { again = false; syncSoon(); }
 }
 function status() {
+  if (!cfg) return; // המכשיר עוד לא נפתח עם קוד
   const el = $('#sync'), wait = [...recs.values()].filter(r => r.dirty).length; el.hidden = false;
   el.textContent = !cfg?.u ? 'שמור במכשיר' : problem === 'auth' ? 'הקוד לא התקבל' : !navigator.onLine || problem === 'offline' ? (wait ? 'אין אינטרנט, יסונכרן אחר כך' : 'אין אינטרנט') : problem ? 'הסנכרון נכשל, לנסות שוב' : wait || syncing ? 'מסנכרן' : 'מסונכרן';
 }
