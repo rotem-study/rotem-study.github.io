@@ -358,7 +358,7 @@ async function readCalendar(quiet) {
   try {
     const S = settings(), last = courseList().filter(c => c.exam).map(c => c.exam).sort().pop() || E.addDays(S.start, 60), out = []; let page;
     do {
-      const r = await mcp.callTool(CAL_SERVER, 'list_events', { calendarId: CAL_ID, startTime: S.start + 'T00:00:00', endTime: E.addDays(last, 2) + 'T00:00:00', orderBy: 'startTime', pageSize: 250, ...(page ? { pageToken: page } : {}) });
+      const r = await mcp.callTool(CAL_SERVER, 'list_events', { calendarId: CAL_ID, startTime: (S.start < today() ? S.start : today()) + 'T00:00:00', endTime: E.addDays(last, 2) + 'T00:00:00', orderBy: 'startTime', pageSize: 250, ...(page ? { pageToken: page } : {}) });
       const p = typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload; if (!Array.isArray(p?.events)) throw { code: 'shape' };
       for (const e of p.events) { const s = e.start?.dateTime, z = e.end?.dateTime; if (!s || !z || e.status === 'cancelled') continue; const same = s.slice(0, 10) === z.slice(0, 10); out.push({ d: s.slice(0, 10), s: s.slice(11, 16), e: same ? z.slice(11, 16) : '23:59', t: String(e.summary || 'אירוע').replace(/[\u200e\u200f]/g, '').trim() }); }
       page = p.nextPageToken;
