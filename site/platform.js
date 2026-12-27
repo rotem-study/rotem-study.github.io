@@ -120,8 +120,28 @@ async function accept(raw) {
   try { await loadPack(); } catch { cfg = null; return false; }
   sys.code = raw.trim().replace(/^.*#k=/, ''); await saveSys(); run(); return true;
 }
+/* ---------- חלון המכשיר: מצב סנכרון, החלפת קוד וניתוק ---------- */
+function device() {
+  const d = document.createElement('dialog'), wait = [...recs.values()].filter(r => r.dirty).length; d.setAttribute('aria-labelledby', 'devT');
+  d.innerHTML = `<form class="stack" id="devForm"><h2 id="devT">המכשיר הזה</h2><p>${cfg.u ? (sys.last ? `סונכרן לאחרונה ב-${new Date(sys.last).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}.` : 'עוד לא סונכרן.') : 'הסימונים נשמרים רק במכשיר הזה. סנכרון בין מכשירים עוד לא הופעל.'}</p>
+  <label>קוד אישי חדש<input id="devCode" autocomplete="off" spellcheck="false" dir="ltr"></label><p id="devMsg" role="alert"></p>
+  <div class="row"><button class="pri" type="submit">החלפת קוד</button>${cfg.u ? '<button type="button" id="devSync">סנכרון עכשיו</button>' : ''}<button type="button" id="devOut">ניתוק המכשיר</button><button type="button" id="devX">סגירה</button></div></form>`;
+  const q = i => d.querySelector(i), msg = t => { q('#devMsg').textContent = t; };
+  document.body.append(d); d.onclose = () => d.remove(); d.showModal();
+  q('#devX').onclick = () => d.close();
+  if (cfg.u) q('#devSync').onclick = () => { d.close(); sync(); };
+  q('#devForm').onsubmit = async e => {
+    e.preventDefault(); const old = cfg, raw = q('#devCode').value, c = parseCode(raw);
+    if (c) { cfg = c; try { sys.packAt = 0; await loadPack(); } catch { cfg = old; return msg('הקוד לא מתאים לחומר. בדקי שהעתקת את הקוד החדש.'); } sys.code = raw.trim().replace(/^.*#k=/, ''); if (c.u !== old.u) sys.since = 0; await saveSys(); location.reload(); } else msg('הקוד לא תקין או לא מלא. העתיקי אותו שוב, מההתחלה ועד הסוף.');
+  };
+  let sure = false;
+  q('#devOut').onclick = async () => {
+    if (!sure) { sure = true; q('#devOut').textContent = 'כן, למחוק מהמכשיר'; return msg(cfg.u && !wait ? 'הקוד והנתונים יימחקו מהמכשיר הזה. העותק המסונכרן נשאר.' : 'הקוד, הסימונים והשינויים בלו"ז יימחקו מהמכשיר הזה, ואין להם עותק אחר.'); }
+    await tx('docs', 'readwrite', s => { s.clear(); }); await tx('sys', 'readwrite', s => { s.clear(); }); location.reload();
+  };
+}
 let ran = false;
-function run() { if (ran) return; ran = true; $('#nav').hidden = false; const s = document.createElement('script'); s.src = 'app.js'; document.body.append(s); $('#sync').onclick = sync; status(); sync(); }
+function run() { if (ran) return; ran = true; $('#nav').hidden = false; const s = document.createElement('script'); s.src = 'app.js'; document.body.append(s); $('#sync').onclick = device; status(); sync(); }
 (async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.error(e));
   try { await load(); } catch { $('#view').innerHTML = '<section class="band"><h1>הדפדפן לא מאפשר לשמור נתונים</h1><p>נסי לצאת ממצב גלישה בסתר.</p></section>'; return; }
