@@ -116,7 +116,7 @@ function nextCard(T, S, next, ts) {
 // שינויים שהסריקה השעתית של הסקריפט מצאה ביומן
 function changesCard() {
   const c = D.meta.changes, l = (c?.items || []).filter(x => x.at > (c.seen || 0)); if (!l.length) return '';
-  const when = x => `${heDate(x.d)} ב-${esc(x.s)}`, line = x => x.k === 'new' ? `נוסף: ${esc(x.t)}, ${when(x)}` : x.k === 'gone' ? `ירד מהיומן: ${esc(x.t)}, ${when(x)}` : `השתנה: ${esc(x.t)}, עכשיו ${when(x)} (היה ${heDate(x.was[0], false)} ב-${esc(x.was[1])})`;
+  const when = x => `${heDate(x.d)} ב-${esc(x.s)}`, line = x => x.k === 'plan' ? `<b>הלו"ז הותאם: ${x.n === 1 ? 'משימת לימוד אחת עודכנה' : `${x.n} משימות לימוד עודכנו`}.</b>` : x.k === 'new' ? `נוסף: ${esc(x.t)}, ${when(x)}` : x.k === 'gone' ? `ירד מהיומן: ${esc(x.t)}, ${when(x)}` : `השתנה: ${esc(x.t)}, עכשיו ${when(x)} (היה ${heDate(x.was[0], false)} ב-${esc(x.was[1])})`;
   return `<section class="card wide news"><h2>מה השתנה ביומן</h2><ul>${l.slice(-6).reverse().map(x => `<li>${line(x)}</li>`).join('')}</ul>${l.length > 6 ? `<p class="dim">ועוד ${l.length - 6}.</p>` : ''}<p class="row"><button class="pri" data-act="seen">הבנתי</button><button data-act="tab" data-t="plan">לפתוח את הלו"ז</button></p></section>`;
 }
 // הודעות קורסים שהסקריפט בתיבת האוניברסיטה מצא
@@ -256,7 +256,17 @@ function settingsHTML() {
   const S = settings(), P = prefs(), h = m => m === 60 ? 'שעה' : `${m / 60} שעות`, row = (a, b) => `<div><dt>${a}</dt><dd>${b}</dd></div>`;
   return `<section class="band"><h2>נתוני האפליקציה</h2><div class="card stack"><dl class="facts">${row('לימוד ביום רגיל', h(S.wd))}${row('בשישי ובשבת', `${h(S.we)} בכל יום`)}${row(`ביום מלא, מ-${heDate(S.examFrom, false)}`, h(S.full))}${row('לומדים בין', `${S.dayStart} ל-${S.dayEnd}`)}${row('תחילת הלמידה', heDate(S.start, false))}${row('סמסטר', termName(termNow()))}</dl>
   <p class="row"><button class="pri" data-act="rebuild">שינוי שעות הלימוד</button><button data-act="term">מעבר לסמסטר אחר</button></p>
-  <div class="pick"><label>שאלות בסבב קצר<select id="st-round" data-ch="prefs" data-k="round">${[5, 10, 15, 20].map(n => `<option ${P.round === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label>תצוגה<select id="st-theme" data-ch="prefs" data-k="theme">${[['', 'כמו במכשיר'], ['light', 'בהירה'], ['dark', 'כהה']].map(([v, t]) => `<option value="${v}" ${P.theme === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div></div></section>`;
+  <div class="pick"><label>שאלות בסבב קצר<select id="st-round" data-ch="prefs" data-k="round">${[5, 10, 15, 20].map(n => `<option ${P.round === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label>תצוגה<select id="st-theme" data-ch="prefs" data-k="theme">${[['', 'כמו במכשיר'], ['light', 'בהירה'], ['dark', 'כהה']].map(([v, t]) => `<option value="${v}" ${P.theme === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>${pushHTML()}</div></section>`;
+}
+// התראות: רק מהאפליקציה המותקנת. ההעדפות משותפות לכל המכשירים, ההפעלה היא לכל מכשיר בנפרד
+const PUSH_KINDS = { morning: 'סיכום בוקר, וערב לפני מבחן', task: 'רבע שעה לפני כל משימת לימוד', cal: 'שינויים ביומן ובלו"ז', mail: 'הודעות במייל האוניברסיטה' };
+function pushHTML() {
+  const st = window.Platform?.push?.state(), W = prefs().push || {}; if (!st || st === 'none') return '';
+  const body = st === 'install' ? `<p>התראות מגיעות רק מהאפליקציה המותקנת. ${window.Platform.ios ? 'בספארי: שיתוף, ואז "הוספה למסך הבית".' : 'התקיני אותה מהכפתור שבמסך הזה או מתפריט הדפדפן.'} אחר כך פתחי אותה מהאייקון והפעילי כאן.</p>`
+    : st === 'denied' ? `<p>ההתראות חסומות במכשיר הזה. ${window.Platform.ios ? 'פתחי הגדרות, התראות, "הלמידה שלי", ואשרי.' : 'אשרי התראות לאתר בהגדרות הדפדפן.'}</p>`
+    : st === 'off' ? '<p class="row"><button class="pri" data-act="pushOn">הפעלת התראות במכשיר הזה</button></p>'
+    : `<div class="checks">${Object.entries(PUSH_KINDS).map(([k, t]) => `<label><input type="checkbox" id="pu-${k}" data-ch="push" data-k="${k}" ${W[k] === false ? '' : 'checked'}>${t}</label>`).join('')}</div><p class="dim">בין 22:00 ל-8:00 לא נשלחות התראות.</p><p class="row"><button data-act="pushTest">שליחת התראת ניסיון</button><button data-act="pushOff">כיבוי במכשיר הזה</button></p>`;
+  return `<h3>התראות</h3>${body}`;
 }
 const libFiles = () => D.content.library?.files || [];
 const libraryHTML = () => window.Library && libFiles().length ? `<section class="band"><h2>הקבצים שלי</h2><p class="dim">לחיצה על קובץ פותחת אותו. כדי שייפתח גם בלי אינטרנט, מורידים את הקורס למכשיר.</p>${window.Library.html(libFiles(), allCourses(), color)}</section>` : '';
@@ -370,19 +380,20 @@ $('#dlg').addEventListener('submit', ev => {
   } else if (o.type === 'rebuild') {
     const s = { start: v.start, examFrom: v.examFrom, wd: v.wd * 60, we: v.we * 60, full: v.full * 60, dayStart: v.dayStart, dayEnd: v.dayEnd }, key = setKey(), prevS = D.meta[key], prev = { ...D.tasks }, T = today();
     if (E.mins(v.dayEnd) - E.mins(v.dayStart) < 60) return toast('צריך לפחות שעה בין "לא לפני" ל"לא אחרי".');
-    const stay = Object.values(prev).filter(t => t.done || !t.auto || t.d < T || (D.courses[t.course] && !active(D.courses[t.course]))), now = E.build({ settings: s, courses: courseList(), busy: events(), keep: stay.filter(t => t.d >= T), from: T });
-    put('meta', key, s); const ids = new Set([...stay, ...now].map(t => t.id));
-    for (const id of Object.keys(prev)) if (!ids.has(id)) put('tasks', id, null);
-    for (const t of now) if (!D.tasks[t.id] || JSON.stringify(D.tasks[t.id]) !== JSON.stringify(t)) put('tasks', t.id, t);
+    const n = new Date(), r = E.adapt({ settings: s, courses: courseList().filter(c => c.exam && !c.sample), tasks: Object.values(prev), busy: events(), skips: D.meta.skips?.items || [], now: { d: T, m: n.getHours() * 60 + n.getMinutes() }, force: true }) || { put: [], del: [] };
+    put('meta', key, s); for (const id of r.del) put('tasks', id, null);
+    for (const t of r.put) put('tasks', t.id, t);
     toast('הלו"ז נבנה מחדש.', () => { put('meta', key, prevS || null); for (const id of Object.keys(D.tasks)) if (!prev[id]) put('tasks', id, null); for (const [id, t] of Object.entries(prev)) if (D.tasks[id] !== t) put('tasks', id, t); });
   } else {
     if (v.e <= v.s) return toast('שעת הסיום צריכה להיות אחרי ההתחלה.');
-    const id = 'l-' + uid(); put('limits', id, { id, d: v.d, s: v.s, e: v.e, t: v.t }); UI.week = weekStart(v.d); toast('האילוץ נוסף.', () => put('limits', id, null));
+    const id = 'l-' + uid(); put('limits', id, { id, d: v.d, s: v.s, e: v.e, t: v.t }); UI.week = weekStart(v.d); toast('האילוץ נוסף, והלו"ז יסתדר סביבו.', () => { put('limits', id, null); adaptSoon(); }); adaptSoon();
   }
   closeDlg(); render();
 });
 
 /* ---------- יומן גוגל: קריאה בלבד ---------- */
+let adaptT; const adaptSoon = () => { clearTimeout(adaptT); adaptT = setTimeout(() => window.Platform?.adapt?.(), 2500); }; // השרת מתאים את הלו"ז, והשינוי חוזר בסנכרון
+
 let calAt = 0; // הקריאה האחרונה בפתיחה הזאת
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ready && mcp && Date.now() - calAt > 36e5) readCalendar(true); });
 async function readCalendar(quiet) {
@@ -397,7 +408,7 @@ async function readCalendar(quiet) {
       page = p.nextPageToken;
     } while (page);
     if (!out.length) throw { code: 'empty' };
-    calAt = Date.now();
+    calAt = Date.now(); adaptSoon();
     const changed = JSON.stringify(out) !== JSON.stringify(D.meta.calendar?.events);
     if (changed || !quiet) put('meta', 'calendar', { events: out, at: Date.now() });
     const n = taskList().filter(t => t.d >= today() && clash(t)).length;
@@ -418,7 +429,10 @@ const ACT = {
   rebuild: () => dialog({ type: 'rebuild' }), limit: () => dialog({ type: 'limit' }), course: el => dialog({ type: 'course', id: el.dataset.id }), close: closeDlg, cal: () => readCalendar(),
   unlimit: el => { const l = D.limits[el.dataset.id]; put('limits', l.id, null); toast('האילוץ הוסר.', () => put('limits', l.id, l)); render(); },
   adopt: el => { const c = D.courses[el.dataset.id], e = D.meta.calendar.events.find(e => e.t === c.cal); put('courses', c.id, { ...c, exam: e.d, time: e.s, end: e.e }); toast('התאריך עודכן. כדאי לבנות את הלו"ז מחדש.', () => put('courses', c.id, c)); render(); },
-  del: () => { const o = openDlg, coll = o.type === 'task' ? 'tasks' : 'courses', old = D[coll][o.id]; put(coll, o.id, null); closeDlg(); toast('נמחק מהאתר.', () => put(coll, o.id, old)); render(); },
+  del: () => { const o = openDlg, coll = o.type === 'task' ? 'tasks' : 'courses', old = D[coll][o.id]; put(coll, o.id, null); const sk = D.meta.skips; if (old?.auto && old.start) put('meta', 'skips', { items: [...(sk?.items || []), { d: old.d, start: old.start, mins: old.mins }].slice(-60) }); closeDlg(); toast('נמחק מהאתר.', () => { put(coll, o.id, old); if (old?.auto) put('meta', 'skips', sk || null); }); render(); },
+  pushOn: async () => { try { await window.Platform.push.on(); toast('ההתראות פעילות במכשיר הזה.'); } catch (e) { if (!e?.code) console.error(e); toast(e?.code === 'denied' ? 'בלי האישור של המכשיר אי אפשר לשלוח התראות.' : 'ההפעלה לא הצליחה. בדקי שיש אינטרנט ונסי שוב.'); } render(); },
+  pushOff: async () => { try { await window.Platform.push.off(); toast('ההתראות כבויות במכשיר הזה.'); } catch { toast('הכיבוי לא הצליח. בדקי שיש אינטרנט ונסי שוב.'); } render(); },
+  pushTest: async () => { toast('שולח.'); try { await window.Platform.push.test(); toast('ההתראה נשלחה. היא אמורה להופיע תוך כמה שניות.'); } catch { toast('השליחה לא הצליחה. כבי והפעילי שוב את ההתראות.'); } },
   libOpen: el => window.Library.open(libFiles().find(f => f.id === el.dataset.id), toast), libGet: el => window.Library.get(libFiles(), el.dataset.id, toast), libStop: () => window.Library.stop(), libDrop: el => window.Library.drop(libFiles(), el.dataset.id),
   mailSeen: () => { const m = D.meta.mail; put('meta', 'mail', { ...m, seen: Math.max(...m.items.map(x => x.at)) }); toast('סומן.', () => put('meta', 'mail', m)); render(); },
   seen: () => { const c = D.meta.changes; put('meta', 'changes', { ...c, seen: Date.now() }); toast('סומן.', () => put('meta', 'changes', c)); render(); }, start: () => startRound(UI.P), quick: () => startRound({ n: prefs().round }), ten: el => startRound({ course: el.dataset.id, n: prefs().round }), only: el => { UI.filter = el.dataset.id; UI.week = weekStart(taskList().find(t => t.course === el.dataset.id && t.d >= today())?.d || today()); go('plan'); },
@@ -439,6 +453,7 @@ function step(R) { R.i++; R.pick = null; R.open = false; render(); scrollTo(0, 0
 document.addEventListener('click', ev => { const el = ev.target.closest('[data-act]'); if (el && !el.disabled) ACT[el.dataset.act]?.(el); });
 document.addEventListener('change', ev => {
   const el = ev.target, k = el.dataset.k; if (!el.dataset.ch) return;
+  if (el.dataset.ch === 'push') put('meta', 'prefs', { ...prefs(), push: { ...(prefs().push || {}), [k]: el.checked } });
   if (el.dataset.ch === 'prefs') put('meta', 'prefs', { ...prefs(), [k]: k === 'round' ? +el.value : el.value });
   if (el.dataset.ch === 'filter') UI.filter = el.value; if (el.dataset.ch === 'P') { UI.P[k] = el.value; if (k === 'course') UI.P.topic = ''; } if (el.dataset.ch === 'pdf') UI.pdf[k] = el.type === 'checkbox' ? el.checked : el.value;
   render();

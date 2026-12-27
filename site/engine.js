@@ -46,7 +46,8 @@
     return p < .55 ? 'learn' : p < .82 ? 'practice' : 'mock';
   }
 
-  function build({ settings, courses, busy = [], keep = [], from }) {
+  // credit: דקות שכבר נלמדו בכל קורס, כדי שבנייה באמצע התקופה תשמור על החלוקה
+  function build({ settings, courses, busy = [], keep = [], from, credit = {} }) {
     const S = { ...DEFAULTS, ...settings };
     const cs = courses.filter(c => c.exam && !c.sample).sort((a, b) => a.exam < b.exam ? -1 : 1);
     if (!cs.length) return [];
@@ -70,7 +71,7 @@
     const capBy = cs.map(c => before(c.exam)), goal = cs.map(() => 0);
     // חלוקה הוגנת: מוסיפים חצי שעה בכל פעם לקורס שקיבל הכי מעט ביחס לעומס שלו, כל עוד זה אפשרי עד המבחן
     for (;;) {
-      const order = cs.map((c, i) => i).sort((a, b) => goal[a] / (cs[a].load || 3) - goal[b] / (cs[b].load || 3));
+      const order = cs.map((c, i) => i).sort((a, b) => (goal[a] + (credit[cs[a].id] || 0)) / (cs[a].load || 3) - (goal[b] + (credit[cs[b].id] || 0)) / (cs[b].load || 3));
       const pick = order.find(i => { let sum = 0; return cs.every((c, j) => { sum += goal[j] + (j === i ? 30 : 0); return sum <= capBy[j]; }); });
       if (pick === undefined) break;
       goal[pick] += 30;
@@ -92,6 +93,28 @@
     }
     return blocks.sort((a, b) => a.d + a.start < b.d + b.start ? -1 : 1)
       .map(b => ({ id: `a-${b.d}-${b.start.replace(':', '')}`, d: b.d, start: b.start, mins: b.mins, course: b.course, kind: b.kind, topics: [], part: null, title: '', note: '', done: false, auto: true }));
+  }
+
+  // התאמת לו"ז קיים לאילוצים. was = האילוצים שלפיהם נבנה (null אם לא ידוע), now = {d, m} עכשיו, skips = משימות שנמחקו ביד.
+  // מה שנעשה, מה שנערך ביד ומה שכבר התחיל נשארים. בלי force מחזיר null אם הזמן הפנוי לא השתנה ואין התנגשות
+  function adapt({ settings, courses, tasks, busy, was = null, skips = [], now, force }) {
+    const S = { ...DEFAULTS, ...settings }, ids = new Set(courses.map(c => c.id)), last = courses.map(c => c.exam).filter(Boolean).sort().pop();
+    if (!last) return null;
+    const soon = now.m + 30, started = t => t.d < now.d || (t.d === now.d && t.start && mins(t.start) <= soon);
+    const stay = tasks.filter(t => t.done || !t.auto || !ids.has(t.course) || started(t)), old = tasks.filter(t => !stay.includes(t));
+    const past = [{ d: now.d, s: '00:00', e: hhmm(Math.min(1439, soon)), t: '', tight: true }];
+    if (!force) {
+      const slots = (d, b) => JSON.stringify(freeWindows(d, b.filter(x => !isExam(x.t)).concat(past), S)); let diff = false;
+      if (was) for (let d = now.d > S.start ? now.d : S.start; d < last && !diff; d = addDays(d, 1)) diff = slots(d, was) !== slots(d, busy);
+      const hit = old.some(t => busy.some(b => b.d === t.d && b.s && !isExam(b.t) && !(t.d >= S.examFrom && OWN_STUDY.test(b.t)) && mins(b.s) < mins(t.start) + t.mins && mins(b.e) > mins(t.start)));
+      if (!diff && !hit) return null;
+    }
+    const credit = {}; for (const t of tasks) if (t.done) credit[t.course] = (credit[t.course] || 0) + t.mins;
+    const fresh = build({ settings, courses, busy: busy.concat(past), keep: stay.concat(skips).filter(t => t.d >= now.d), from: now.d, credit });
+    const have = Object.fromEntries(old.map(t => [t.id, t])), taken = new Set(stay.map(t => t.id)), next = fresh.filter(t => !taken.has(t.id)), left = new Set(next.map(t => t.id));
+    const same = (a, b) => a && a.course === b.course && a.kind === b.kind && a.mins === b.mins;
+    const put = next.filter(t => !same(have[t.id], t)), del = old.filter(t => !left.has(t.id)).map(t => t.id);
+    return put.length || del.length ? { put, del, n: Math.max(put.length, del.length) } : null;
   }
 
   // אילו נושאים בכל משימה: לימוד לפי סדר הסילבוס ומשקל הנושא, תרגול בזוגות מעורבבים. מחושב בזמן התצוגה, כך ששינוי בנושאים מתעדכן מיד
@@ -122,6 +145,6 @@
     own: { name: 'משימה שלי', steps: [] }
   };
 
-  root.Engine = { build, assign, freeWindows, addDays, diff, toDate, iso, mins, hhmm, isExam, KINDS, DEFAULTS, topicWeight, OWN_STUDY };
+  root.Engine = { build, adapt, assign, freeWindows, addDays, diff, toDate, iso, mins, hhmm, isExam, KINDS, DEFAULTS, topicWeight, OWN_STUDY };
   if (typeof module !== 'undefined') module.exports = root.Engine;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -51,9 +51,9 @@ async function loadPack() {
   let file; try { const r = await fetch('data/content.enc'); if (!r.ok) return; file = await r.json(); } catch { return; }
   if (file.at === sys.packAt) return;
   const pack = await decrypt(file, cfg.k), list = [];
-  for (const [p, v] of Object.entries(pack.docs)) { const old = recs.get(p); if (!old || old.pack) list.push([p, { v, t: 1, pack: true }]); }
+  for (const [p, v] of Object.entries(pack.docs)) { const old = recs.get(p); if (!old || old.pack) list.push([p, { v, t: Math.round(file.at / 1e4), pack: true, ...(LOCAL_ONLY(p) ? {} : { dirty: true }) }]); } // תאריך קדום: כל עריכה גוברת. נשלח לשרת, כי הוא מתאים את הלו"ז ליומן
   for (const [p, r] of recs) if (r.pack && !(p in pack.docs)) list.push([p, null]); // ירד מהחומר ולא נערך
-  await commit(list); sys.packAt = file.at; await saveSys();
+  await commit(list); sys.packAt = file.at; await saveSys(); if (ran) syncSoon();
 }
 
 /* ---------- סנכרון ---------- */
@@ -92,6 +92,37 @@ async function sync() {
   } catch (e) { problem = e?.code || 'server'; if (!e?.code) console.error(e); }
   syncing = false; status(); if (again) { again = false; syncSoon(); }
 }
+// מבקש מהשרת לבדוק את היומן ולהתאים את הלו"ז עכשיו, במקום לחכות לסריקה של כל שעה
+let adapting = false;
+async function adapt() {
+  if (!cfg?.t || adapting || !navigator.onLine) return; adapting = true;
+  try {
+    await sync(); for (let i = 0; i < 40 && (syncing || [...recs.values()].some(r => r.dirty)) && !problem; i++) await new Promise(r => setTimeout(r, 500)); // השרת צריך לוח שלם
+    if (!problem) { await call({ action: 'adapt' }); await sync(); }
+  } catch (e) { if (!e?.code) console.error(e); }
+  adapting = false;
+}
+/* ---------- התראות: רק מהאפליקציה המותקנת ---------- */
+const subOf = s => { const j = s.toJSON(); return { e: s.endpoint, p: j.keys.p256dh, a: j.keys.auth }; };
+const push = {
+  state() { if (!cfg?.t || !window.PUSH_KEY) return 'none'; if (!window.Platform.standalone) return 'install'; if (!('PushManager' in window) || !('Notification' in window)) return 'none'; return Notification.permission === 'denied' ? 'denied' : sys.push && Notification.permission === 'granted' ? 'on' : 'off'; },
+  async on() {
+    if (await Notification.requestPermission() !== 'granted') throw { code: 'denied' };
+    const w = await navigator.serviceWorker.ready, key = b64(window.PUSH_KEY); let s = await w.pushManager.getSubscription();
+    if (s && toHex(s.options.applicationServerKey) !== toHex(key)) { await s.unsubscribe(); s = null; }
+    s ||= await w.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    await call({ action: 'push', sub: subOf(s) }); sys.push = s.endpoint; await saveSys();
+  },
+  async off() { const s = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); await call({ action: 'push', off: sys.push }); await s?.unsubscribe(); sys.push = null; await saveSys(); },
+  test: () => call({ action: 'pushtest', e: sys.push }),
+  async keep() { // הדפדפן מחליף לפעמים את הכתובת
+    if (!sys.push || push.state() !== 'on' || !navigator.onLine) return; const s = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (!s) { const old = sys.push; sys.push = null; await saveSys(); return call({ action: 'push', off: old }); }
+    if (s.endpoint !== sys.push) { await call({ action: 'push', sub: subOf(s), off: sys.push }); sys.push = s.endpoint; await saveSys(); }
+  }
+};
+const toHex = b => [...new Uint8Array(b || 0)].map(x => x.toString(16).padStart(2, '0')).join('');
+navigator.serviceWorker?.addEventListener('message', e => { if (/^#\w+$/.test(e.data?.go || '')) location.hash = e.data.go; });
 function status() {
   if (!cfg) return; // המכשיר עוד לא נפתח עם קוד
   const el = $('#sync'), wait = [...recs.values()].filter(r => r.dirty).length; el.hidden = false;
@@ -111,7 +142,7 @@ const downloads = { save: async ({ filename, data }) => { const u = URL.createOb
 const mcp = { callTool: async (_s, _t, i) => ({ payload: await call({ action: 'calendar', from: i.startTime.slice(0, 10), to: i.endTime.slice(0, 10) }) }) };
 const desktop = { install: { state: async () => installEvt ? 'available' : 'unavailable', request: async () => { await installEvt?.prompt(); installEvt = null; dispatchEvent(new Event('platform-change')); } } };
 window.claude = { use: async n => ({ db, downloads, desktop, mcp: cfg?.t ? mcp : null })[n] ?? null };
-window.Platform = { lib, device: () => device(), check: () => check(), standalone: matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, ios: /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) };
+window.Platform = { lib, push, adapt, device: () => device(), check: () => check(), standalone: matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, ios: /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) };
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; dispatchEvent(new Event('platform-change')); });
 addEventListener('online', sync); addEventListener('offline', status);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && idb) sync(); });
@@ -188,11 +219,12 @@ function device() {
   let sure = false;
   q('#devOut').onclick = async () => {
     if (!sure) { sure = true; q('#devOut').textContent = 'כן, למחוק מהמכשיר'; return msg(on && !wait ? 'הנתונים יימחקו מהמכשיר הזה. העותק המסונכרן נשאר.' : 'הסימונים והשינויים בלו"ז יימחקו מהמכשיר הזה, ואין להם עותק אחר.'); }
+    if (sys.push) await push.off().catch(() => {});
     await tx('docs', 'readwrite', s => { s.clear(); }); await tx('sys', 'readwrite', s => { s.clear(); }); await caches.delete('library'); location.reload();
   };
 }
 let ran = false;
-function run() { if (ran) return; ran = true; $('#nav').hidden = false; const s = document.createElement('script'); s.src = 'app.js'; document.body.append(s); $('#sync').onclick = device; status(); sync(); if (!cfg.t && window.SERVER && navigator.onLine) device(); }
+function run() { if (ran) return; ran = true; $('#nav').hidden = false; const s = document.createElement('script'); s.src = 'app.js'; document.body.append(s); $('#sync').onclick = device; status(); sync().then(() => push.keep()).catch(e => console.error(e)); if (!cfg.t && window.SERVER && navigator.onLine) device(); }
 (async () => {
   updates();
   try { await load(); } catch { $('#view').innerHTML = '<section class="band"><h1>הדפדפן לא מאפשר לשמור נתונים</h1><p>נסי לצאת ממצב גלישה בסתר.</p></section>'; return; }

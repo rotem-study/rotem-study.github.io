@@ -1,3 +1,4 @@
+process.env.TZ = 'Asia/Jerusalem';
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), path = require('path'), vm = require('vm');
 const root = path.join(__dirname, '..');
 const { makeServer } = require('./fake-google.cjs');
@@ -37,7 +38,7 @@ const ready = () => { const s = makeServer(); s.open = code => s.post({ action: 
 test('setup דורש יומן ו-hash, ולא מדפיס סודות', () => {
   const s = makeServer(); assert.throws(() => s.run('setup()'));
   s.run(`SETUP = { calendar: 'cal', keyHash: '' }`); assert.throws(() => s.run('setup()'));
-  assert.deepEqual(ready().logs, ['מוכן']);
+  const r = ready(), key = JSON.parse(r.props.get('VAPID')); assert.deepEqual(r.logs, ['מוכן. PUSH_KEY: ' + key.p]); assert.equal(key.p.length, 87);
 });
 test('קוד קצר: רק מי שמחזיק במפתח בוחר אותו, והוא פותח מכשיר חדש', () => {
   const s = ready(); assert.equal(s.open('שלוש מילים כאן').error, 'no_code');
@@ -80,4 +81,71 @@ test('בלי אישור Google הקוד לבדו לא פותח, והמספר ח�
   const b = s.ticket(); s.props.set('TICKET', JSON.stringify({ ...JSON.parse(s.props.get('TICKET')), x: 1 })); assert.equal(go(b).error, 'google');
   const c = s.ticket(); for (let i = 0; i < 10; i++) go('1'); assert.equal(go(c).error, 'google');
   assert.equal(s.props.get('TRIES'), '0'); // ניחושים בלי Google לא נועלים את הקוד
+});
+
+/* ---------- התאמת הלו"ז והתראות ---------- */
+const crypto = require('crypto'), CS = [{ id: 'a', name: 'אלף', exam: '2027-01-20', time: '14:30', load: 3, topics: [{ id: 'a1', name: 'נושא' }] }, { id: 'b', name: 'בית', exam: '2027-01-26', time: '09:00', load: 3 }];
+const NOW = { d: '2026-12-28', m: 600 }, asObj = l => Object.fromEntries(l.map(t => [t.id, t]));
+test('הלו"ז משתנה רק כשהאילוצים משתנים, ושומר על מה שנעשה ונערך', () => {
+  const S = { dayEnd: '20:00' }, base = E.build({ settings: S, courses: CS }), args = { settings: S, courses: CS, now: NOW };
+  assert.equal(E.adapt({ ...args, tasks: base, busy: [], was: [] }), null);
+  assert.equal(E.adapt({ ...args, tasks: base, busy: [], was: null }), null);
+  assert.equal(E.adapt({ ...args, tasks: base.slice(1), busy: [], was: [] }), null, 'משימה שנמחקה ביד לא חוזרת בלי סיבה');
+  const day = base.filter(t => t.d === '2027-01-08'), done = base[0], mine = { ...day[1], auto: false, title: 'שלי' }, cur = base.map(t => t === done ? { ...t, done: true } : t === day[1] ? mine : t);
+  const busy = [{ d: '2027-01-08', s: '08:00', e: '14:00', t: 'חתונה' }], r = E.adapt({ ...args, tasks: cur, busy, was: [] });
+  const m = asObj(cur); r.del.forEach(i => delete m[i]); r.put.forEach(t => { m[t.id] = t; }); const after = Object.values(m);
+  assert.equal(m[done.id].done, true); assert.deepEqual(m[mine.id], mine);
+  for (const t of after.filter(t => t.d === '2027-01-08' && t.auto)) assert.ok(t.start >= '14:30');
+  assert.equal(E.adapt({ ...args, tasks: after, busy, was: busy }), null, 'יציב אחרי התאמה');
+  const seen = {}; for (const t of after) { const a = E.mins(t.start); for (const [x, y] of seen[t.d] || []) assert.ok(a >= y || a + t.mins <= x, 'חפיפה ' + t.id); (seen[t.d] ||= []).push([a, a + t.mins]); assert.ok(a + t.mins <= 1200); }
+  const back = E.adapt({ ...args, tasks: after, busy: [], was: busy }); assert.ok(back.put.length);
+  const gone = day[0], sk = E.adapt({ ...args, force: true, tasks: base.filter(t => t !== gone), busy: [], skips: [gone] }); assert.ok(!sk || !sk.put.some(t => t.d === gone.d && t.start === gone.start));
+});
+test('באמצע יום: מה שהתחיל לא זז, ושום דבר לא נכנס לעבר', () => {
+  const base = E.build({ settings: {}, courses: CS }), d = '2027-01-19', now = { d, m: 13 * 60 }, r = E.adapt({ settings: {}, courses: CS, tasks: base, now, was: [], busy: [{ d, s: '16:00', e: '17:00', t: 'x' }] });
+  assert.ok(r.put.every(t => t.d > d || E.mins(t.start) >= 13 * 60 + 30)); const first = base.find(t => t.d === d); assert.ok(!r.del.includes(first.id));
+});
+const device = () => { const e = crypto.createECDH('prime256v1'); e.generateKeys(); const a = crypto.randomBytes(16); return { e, a, sub: { e: 'https://web.push.apple.com/x' + a.toString('hex'), p: e.getPublicKey('base64url'), a: a.toString('base64url') } }; };
+function openPush(dev, bytes) { // פענוח עצמאי לפי RFC 8291, עם ההצפנה של node
+  const b = Buffer.from(bytes.map(x => x & 255)), salt = b.subarray(0, 16), as = b.subarray(21, 86), h = (k, m) => crypto.createHmac('sha256', k).update(m).digest(); assert.equal(b[20], 65);
+  const ikm = h(h(dev.a, dev.e.computeSecret(as)), Buffer.concat([Buffer.from('WebPush: info\0'), dev.e.getPublicKey(), as, Buffer.from([1])])), prk = h(salt, ikm);
+  const c = crypto.createDecipheriv('aes-128-gcm', h(prk, Buffer.from('Content-Encoding: aes128gcm\0\x01')).subarray(0, 16), h(prk, Buffer.from('Content-Encoding: nonce\0\x01')).subarray(0, 12)); c.setAuthTag(b.subarray(-16));
+  const t = Buffer.concat([c.update(b.subarray(86, -16)), c.final()]); assert.equal(t.at(-1), 2); return JSON.parse(t.subarray(0, -1).toString());
+}
+test('RFC 8291: הדוגמה מהתקן יוצאת זהה', () => {
+  const s = ready(), h = x => Buffer.from(x, 'base64url').toString('hex'), pr = 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw'; // המפתח הפרטי של השולח בדוגמה
+  const minus = (BigInt('0x' + h(pr)) - 1n).toString(16).padStart(64, '0');
+  const out = s.run(`Push.seal({ p: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', a: 'BTBZMqHH6r4Tts7J_aSIgg' }, 'When I grow up, I want to be a watermelon', '${minus}', ${JSON.stringify([...Buffer.from('DGv6ra1nlYgDCS1FRnbzlw', 'base64url')])})`);
+  assert.equal(Buffer.from(out).toString('base64url'), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
+});
+test('התראה: רק למכשיר מחובר, מוצפנת אליו, וחתומה', () => {
+  const s = ready(), d = device(), P = (o, t = s.token) => s.post({ ...o, token: t });
+  assert.equal(P({ action: 'push', sub: d.sub }, 'x').error, 'auth'); assert.equal(P({ action: 'push', sub: { ...d.sub, e: 'https://evil.example/x' } }).error, 'bad_request');
+  assert.ok(P({ action: 'push', sub: d.sub }).ok); assert.ok(P({ action: 'pushtest', e: d.sub.e }).ok); assert.equal(P({ action: 'pushtest', e: 'x' }).error, 'no_sub');
+  const m = s.sent[0]; assert.equal(openPush(d, m.payload).t, 'ההתראות עובדות'); assert.equal(m.headers['Content-Encoding'], 'aes128gcm');
+  const [, jwt, k] = /^vapid t=(\S+), k=(\S+)$/.exec(m.headers.Authorization), [h, b, g] = jwt.split('.'), pub = Buffer.from(k, 'base64url');
+  const key = crypto.createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: pub.subarray(1, 33).toString('base64url'), y: pub.subarray(33).toString('base64url') } });
+  assert.ok(crypto.verify('sha256', Buffer.from(h + '.' + b), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(g, 'base64url')));
+  const c = JSON.parse(Buffer.from(b, 'base64url')); assert.equal(c.aud, 'https://web.push.apple.com'); assert.ok(c.exp - Date.now() / 1000 < 86400);
+  s.reply(410); assert.equal(P({ action: 'pushtest', e: d.sub.e }).error, 'push'); assert.equal(s.props.get('SUBS'), '[]');
+});
+test('מתי נשלחות תזכורות, ומה שהגיע בלילה מחכה', () => {
+  const s = ready(), send = l => s.post({ action: 'sync', since: 0, token: s.token, changes: l.map(([p, v]) => ({ p, v, t: 5 })) });
+  const t = (id, start, o) => ['tasks/' + id, { id, d: '2027-01-19', start, mins: 120, course: 'a', kind: 'learn', topics: [], auto: true, ...o }];
+  send([...CS.map(c => ['courses/' + c.id, c]), t('x', '09:00'), t('y', '12:00', { done: true }), t('z', '15:00', { course: 'b' })]);
+  const at = (m, sent = []) => s.run(`study_(PropertiesService.getScriptProperties().getProperties(), '2027-01-19', ${m}, ${JSON.stringify(sent)})`);
+  assert.deepEqual(at(400).length, 0); const am = at(480); assert.equal(am.length, 1); assert.match(am[0].t, /4 שעות/); assert.equal(am[0].b, '09:00 אלף\n15:00 בית');
+  assert.deepEqual(Array.from(at(530, ['am']), x => x.t + '|' + x.b), ['ב-09:00: אלף|לימוד נושא: נושא, 120 דק׳']); assert.equal(at(530, ['am', 'x']).length, 0); assert.equal(at(710, ['am']).length, 0);
+  assert.match(at(1080, ['am'])[0].t, /מחר המבחן/); send([['meta/prefs', { push: { task: false } }]]); assert.equal(at(530, ['am']).length, 0);
+  const d = device(); s.post({ action: 'push', token: s.token, sub: d.sub }); s.run(`enqueue_(PropertiesService.getScriptProperties(), {}, 'mail', 'כותרת', 'גוף', '#today')`);
+  s.run(`Utilities.formatDate = () => '2027-01-10 02:00'; tick()`); assert.equal(s.sent.length, 0); s.run(`Utilities.formatDate = () => '2027-01-10 08:10'; tick(); tick()`); assert.equal(s.sent.length, 1); assert.equal(openPush(d, s.sent[0].payload).t, 'כותרת');
+});
+test('סריקה: אירוע חדש ביומן מזיז את הלימוד, והיומן לא משתנה', () => {
+  const iso = n => E.addDays(E.iso(new Date()), n), at = (n, h) => { const d = E.toDate(iso(n)); d.setHours(h); return +d; }, list = [{ i: 'q', t: 'רחוק', a: at(100, 9), z: at(100, 10) }], s = makeServer(list);
+  const cs = [{ id: 'a', name: 'אלף', exam: iso(12), load: 3 }], S = { start: iso(2), examFrom: iso(9), dayEnd: '20:00' }, tasks = E.build({ settings: S, courses: cs });
+  const sync = changes => s.post({ action: 'sync', since: 0, token: s.token, changes }).changes, live = () => sync().filter(c => c.p.startsWith('tasks/') && c.v).map(c => c.v);
+  sync([['courses/a', cs[0]], ['meta/settings', S], ...tasks.map(t => ['tasks/' + t.id, t])].map(([p, v]) => ({ p, v, t: 5 })));
+  s.run('scan()'); assert.deepEqual(live().map(t => t.id).sort(), tasks.map(t => t.id).sort());
+  list.push({ i: 'w', t: 'חתונה', a: at(3, 8), z: at(3, 15) }); s.run('scan()');
+  const day = live().filter(t => t.d === iso(3)); assert.ok(day.length); for (const t of day) assert.ok(t.start >= '15:30'); const ch = sync().find(c => c.p === 'meta/changes').v.items; assert.deepEqual(ch.map(x => x.k), ['new', 'plan']); assert.equal(list.length, 2);
 });

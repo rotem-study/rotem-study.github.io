@@ -1,6 +1,7 @@
 // רץ בחשבון גוגל של בעלת האפליקציה. שומר את הלו"ז והסימונים, וקורא מהיומן.
 // ההרשאה ליומן היא calendar.readonly (ראי appsscript.json): הסקריפט לא יכול ליצור, לשנות או למחוק אירועים.
-// התקנה: ממלאים את SETUP, מריצים את setup מהעורך ופורסים כאפליקציית אינטרנט.
+// באותו פרויקט: Engine.gs הוא העתק של site/engine.js, ו-Push.gs שולח את ההתראות.
+// התקנה: ממלאים את SETUP, מריצים את setup מהעורך ופורסים כאפליקציית אינטרנט. טיימרים: scan כל שעה, tick כל 10 דקות.
 var SETUP = { calendar: '', keyHash: '', mailHash: '' }; // שם היומן, ו-SHA-256 של מפתח החומר. הסודות עצמם לא נכתבים בקוד
 // דף הכניסה נפרס בנפרד, מאותו פרויקט, עם גישה "רק אני": Google עצמה מוודאת שזה החשבון של בעלת האפליקציה.
 // לפריסה הזאת (ורק לה) שומרים גרסה עם true, ואז מחזירים ל-false. בפריסה הפתוחה doGet לא עושה כלום.
@@ -14,7 +15,8 @@ function setup() {
   if (!/^[0-9a-f]{64}$/.test(SETUP.keyHash)) throw new Error('חסר SETUP.keyHash');
   P.setProperty('CALENDAR_ID', cals[0].getId()); P.setProperty('KEY_HASH', SETUP.keyHash); P.setProperty('MAIL_HASH', SETUP.mailHash || '');
   if (!P.getProperty('TOKEN')) P.setProperty('TOKEN', random_());
-  console.log('מוכן');
+  if (!P.getProperty('VAPID')) P.setProperty('VAPID', JSON.stringify(Push.pair(sha_(random_()))));
+  console.log('מוכן. PUSH_KEY: ' + JSON.parse(P.getProperty('VAPID')).p);
 }
 // מנתק את כל המכשירים מהסנכרון (למשל אם טלפון אבד). אחר כך מקלידים את הקוד הקצר מחדש בכל מכשיר.
 function replaceToken() { PropertiesService.getScriptProperties().setProperty('TOKEN', random_()); }
@@ -67,6 +69,9 @@ function doPost(e) {
     else if (!token || token.length < 20 || q.token !== token) out = { ok: false, error: 'auth' };
     else if (q.action === 'sync') out = sync_(P, q);
     else if (q.action === 'calendar') out = calendar_(P, q);
+    else if (q.action === 'adapt') { if (Date.now() - Number(P.getProperty('SCANNED') || 0) > 60000) scan(); out = { ok: true }; }
+    else if (q.action === 'push') out = subscribe_(P, q);
+    else if (q.action === 'pushtest') out = test_(P, q);
     else out = { ok: false, error: 'bad_request' };
   } catch (err) { console.error(err); out = { ok: false, error: 'server' }; }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
@@ -83,6 +88,7 @@ function mail_(P, q) {
     if (!add.length) return { ok: true };
     var items = (v.items || []).concat(add).sort(function (a, b) { return a.at - b.at; }).slice(-40);
     write_(P, all, 'meta/mail', { v: { items: items, seen: v.seen || 0 }, t: Math.max(Date.now(), cur ? cur.t + 1 : 0), r: rev }); P.setProperty('REV', String(rev));
+    enqueue_(P, all, 'mail', add.length === 1 ? 'הודעה חדשה מהאוניברסיטה' : add.length + ' הודעות חדשות מהאוניברסיטה', add.map(function (x) { return x.t.replace(/^\d{6,}\s*-\s*/, ''); }).join('\n'), '#today');
     return { ok: true };
   } finally { lock.releaseLock(); }
 }
@@ -132,14 +138,39 @@ function scan() {
   if (!list.length) throw new Error('היומן חזר ריק, לא משווים');
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
+    P.setProperty('SCANNED', String(now));
     var all = P.getProperties(), old = read_(all, 'scan/calendar'), items = old ? diff_(old.list, list, now, old.to) : [];
     write_(P, all, 'scan/calendar', { list: list, to: to });
-    if (!items.length) return;
     var fmt = function (ms) { return [Utilities.formatDate(new Date(ms), tz, 'yyyy-MM-dd'), Utilities.formatDate(new Date(ms), tz, 'HH:mm')]; };
     items = items.map(function (x) { var f = fmt(x.a), o = { k: x.k, t: x.t, d: f[0], s: f[1], at: now }; if (x.was) o.was = fmt(x.was); return o; });
+    var moved = adapt_(P, all, list, now, fmt), lines = items.map(function (x) { return { new: 'נוסף: ', moved: 'הוזז: ', gone: 'ירד: ' }[x.k] + x.t + ', ' + x.d.slice(8) * 1 + '.' + x.d.slice(5, 7) * 1 + ' ב-' + x.s; });
+    if (moved) { items.push({ k: 'plan', n: moved, at: now }); lines.push(moved === 1 ? 'משימת לימוד אחת עודכנה.' : moved + ' משימות לימוד עודכנו.'); }
+    if (!items.length) return;
+    enqueue_(P, all, 'cal', moved ? 'הלו"ז הותאם ליומן' : 'היומן השתנה', lines.slice(-5).join('\n'), moved ? '#plan' : '#today');
     var cur = read_(all, 'meta/changes'), v = (cur && cur.v) || {}, rev = Number(all.REV || 0) + 1;
     write_(P, all, 'meta/changes', { v: { items: (v.items || []).concat(items).slice(-30), seen: v.seen || 0 }, t: Math.max(now, cur ? cur.t + 1 : 0), r: rev }); P.setProperty('REV', String(rev));
   } finally { lock.releaseLock(); }
+}
+// הלו"ז מתאים את עצמו: אותו מנוע של האפליקציה, על הנתונים שהסתנכרנו. מחזיר כמה משימות השתנו. היומן עצמו לא משתנה
+function state_(all) {
+  var o = { courses: {}, tasks: {}, limits: {}, meta: {} };
+  Object.keys(all).forEach(function (k) { var m = /^D:(courses|tasks|limits|meta)\/(.+)#0$/.exec(k); if (m) { var r = read_(all, m[1] + '/' + m[2]); if (r && r.v) o[m[1]][m[2]] = r.v; } });
+  var term = (o.meta.term && o.meta.term.id) || '1-1', of = function (c) { return c.term || '1-1'; }, today = Engine.iso(new Date());
+  o.settings = o.meta[term === '1-1' ? 'settings' : 'settings-' + term] || {};
+  o.active = Object.keys(o.courses).map(function (k) { return o.courses[k]; }).filter(function (c) { return !c.sample && c.exam && (of(c) === term || (of(c) < term && c.exam >= today)); });
+  return o;
+}
+function adapt_(P, all, list, now, fmt) {
+  var s = state_(all), n = fmt(now), busy = list.map(function (e) { var a = fmt(e.a), z = fmt(e.z); return { d: a[0], s: a[1], e: a[0] === z[0] ? z[1] : '23:59', t: e.t }; }), was = read_(all, 'scan/busy');
+  Object.keys(s.limits).forEach(function (k) { var l = s.limits[k]; busy.push({ d: l.d, s: l.s, e: l.e, t: l.t }); });
+  if (!s.active.length || !Object.keys(s.tasks).length) return 0; // האפליקציה עוד לא שלחה את הלו"ז
+  var r = Engine.adapt({ settings: s.settings, courses: s.active, tasks: Object.keys(s.tasks).map(function (k) { return s.tasks[k]; }), busy: busy, was: was, skips: (s.meta.skips && s.meta.skips.items) || [], now: { d: n[0], m: Engine.mins(n[1]) } });
+  write_(P, all, 'scan/busy', busy);
+  if (!r) return 0;
+  var rev = Number(all.REV || 0), set = {}, one = function (id, v) { var old = read_(all, 'tasks/' + id); set['D:tasks/' + id + '#0'] = JSON.stringify({ v: v, t: Math.max(now, old ? old.t + 1 : 0), r: ++rev }); };
+  r.del.forEach(function (id) { one(id, null); }); r.put.forEach(function (t) { one(t.id, t); });
+  set.REV = String(rev); P.setProperties(set); Object.keys(set).forEach(function (k) { all[k] = set[k]; });
+  return r.n;
 }
 // רק אירועים שעוד לא היו, ובתוך הטווח ששתי הסריקות ראו. אירוע שירד ואירוע שנוסף עם אותו מזהה או שם הם העברה
 function diff_(old, list, now, to) {

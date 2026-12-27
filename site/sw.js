@@ -17,3 +17,13 @@ self.addEventListener('fetch', e => {
   };
   e.respondWith(get());
 });
+
+// התראות. התוכן מגיע מוצפן ונפתח כאן, במכשיר
+self.addEventListener('push', e => {
+  let n = {}; try { n = e.data.json(); } catch { /* בלי תוכן */ }
+  e.waitUntil(self.registration.showNotification(n.t || 'הלמידה שלי', { body: n.b || '', tag: n.g || 'app', icon: 'icons/192.png', dir: 'rtl', lang: 'he', data: { u: /^#\w+$/.test(n.u || '') ? n.u : '' } }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close(); const u = e.notification.data?.u || '';
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(async l => { if (!l.length) return self.clients.openWindow('./' + u); await l[0].focus(); l[0].postMessage({ go: u }); }));
+});
