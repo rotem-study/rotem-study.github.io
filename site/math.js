@@ -22,11 +22,13 @@
     }
     return out;
   }
-  // אותיות בודדות הן משתנים (נטוי), מילים כמו ln לא
-  const vars = s => s.split(/([A-Za-z]+)/).filter(x => x).map(x => [x, /^[A-Za-z]$/.test(x)]);
-  const html = n => n.map(x => {
-    if (typeof x === 'string') return vars(x).map(([s, it]) => it ? `<i>${s}</i>` : esc(s)).join('');
-    if (x.rows) return `<span class="mx ${x.t}">${x.rows.map(r => `<span>${r.map(c => `<span>${html(c)}</span>`).join('')}</span>`).join('')}</span>`;
+  // משתנים נטויים, שמות כמו ln ו-MC ישרים, ומינוס אמיתי במקום מקף (שגם לא נשבר בסוף שורה)
+  const UPRIGHT = /^(ln|log|lim|max|min|rank|MC|MR)$/;
+  const vars = s => s.replace(/-/g, '\u2212').split(/([A-Za-z]+)/).filter(x => x).map(x => [x, /^[A-Za-z]/.test(x) && !UPRIGHT.test(x)]);
+  const BRACE = '<svg class="br" viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true"><path d="M9 1C4 1 6 14 6 30S5 48 1 50C5 52 6 54 6 70S4 99 9 99"/></svg>';
+  const html = (n, top) => n.map(x => {
+    if (typeof x === 'string') return vars(x).map(([s, it]) => it ? `<i>${s}</i>` : top ? esc(s).replace(/=/g, '=<wbr>') : esc(s)).join('');
+    if (x.rows) return `<span class="mx ${x.t}">${x.t === 'sys' ? BRACE : ''}${x.rows.map(r => `<span>${r.map(c => `<span>${html(c)}</span>`).join('')}</span>`).join('')}</span>`;
     if (x.t === 'frac') return `<span class="fr"><span>${html(x.a)}</span><span>${html(x.b)}</span></span>`;
     if (x.t === 'sup' || x.t === 'sub') return `<${x.t}>${html(x.a)}</${x.t}>`;
     if (x.t === 'lim') return `<span class="lm"><span>lim</span><span>${html(x.a)}</span></span>`;
@@ -35,7 +37,10 @@
   // ניסוח להקראה
   const say = n => n.map(x => typeof x === 'string' ? x : x.rows ? `${{ mat: 'מטריצה', det: 'דטרמיננטה', sys: 'מערכת' }[x.t]}: ${x.rows.map(r => r.map(say).join(' , ')).join(' ; ')}` : x.t === 'frac' ? `(${say(x.a)}) חלקי (${say(x.b)})` : x.t === 'sup' ? ` בחזקת (${say(x.a)}) ` : x.t === 'sub' ? ` ${say(x.a)} ` : x.t === 'lim' ? `גבול כאשר ${say(x.a)} של ` : `${x.t === 'cbrt' ? 'שורש שלישי' : 'שורש'} של (${say(x.a)})`).join('');
   const parts = s => String(s ?? '').split('`');
-  const toHTML = s => { const p = parts(s); return p.map((x, i) => i % 2 && i < p.length - (p.length % 2 ? 0 : 1) ? `<span class="mth" dir="ltr" role="img" aria-label="${esc(say(parse(x)))}">${html(parse(x))}</span>` : esc(x)).join(''); };
+  const toHTML = s => {
+    const p = parts(s), J = '\u2060'; // מחבר בלתי נראה: סימן פיסוק נשאר צמוד לנוסחה
+    return p.map((x, i) => i % 2 ? `<span class="mth" dir="ltr" role="img" aria-label="${esc(say(parse(x)))}">${html(parse(x), x.length > 34)}</span>` : (i && /^\S/.test(x) ? J : '') + esc(x) + (i < p.length - 1 && /\S$/.test(x) ? J : '')).join('');
+  };
 
   /* ---------- ציור על קנבס, עבור ה-PDF ---------- */
   const F = (z, it, w) => `${it ? 'italic ' : ''}${w || 400} ${z}px "Cambria Math", "STIX Two Text", "Times New Roman", serif`;

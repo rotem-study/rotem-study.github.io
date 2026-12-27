@@ -46,7 +46,7 @@
       this.y += gap;
     }
     async box(t, o = {}) { // שורה עם ריבוע לסימון
-      const size = o.size || 30; await this.room(size * 1.4);
+      const size = o.size || 30; await this.room(size * (/\\(mat|det|sys)\{/.test(t) ? 5 : /\\frac/.test(t) ? 2.6 : 1.4));
       const x = this.x, s = size * .8, r = W - M - (o.indent || 0);
       x.strokeStyle = INK; x.lineWidth = 2.5; x.strokeRect(r - s, this.y + size * .22, s, s);
       if (o.on) { x.beginPath(); x.moveTo(r - s * .8, this.y + size * .65); x.lineTo(r - s * .55, this.y + size * .9); x.lineTo(r - s * .15, this.y + size * .38); x.stroke(); }
