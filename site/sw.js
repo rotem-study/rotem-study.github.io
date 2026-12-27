@@ -6,6 +6,7 @@ self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Prom
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  if (u.pathname.includes('/library/')) return; // הספרייה מנוהלת בדף ונשמרת בנפרד
   const get = async () => {
     const c = await caches.open('app-' + VERSION);
     if (u.pathname.endsWith('/data/content.enc')) { // חומר: קודם רשת, ואם אין אז מהמכשיר

@@ -2,6 +2,9 @@
 // ההרשאה ליומן היא calendar.readonly (ראי appsscript.json): הסקריפט לא יכול ליצור, לשנות או למחוק אירועים.
 // התקנה: ממלאים את SETUP, מריצים את setup מהעורך ופורסים כאפליקציית אינטרנט.
 var SETUP = { calendar: '', keyHash: '', mailHash: '' }; // שם היומן, ו-SHA-256 של מפתח החומר. הסודות עצמם לא נכתבים בקוד
+// דף הכניסה נפרס בנפרד, מאותו פרויקט, עם גישה "רק אני": Google עצמה מוודאת שזה החשבון של בעלת האפליקציה.
+// לפריסה הזאת (ורק לה) שומרים גרסה עם true, ואז מחזירים ל-false. בפריסה הפתוחה doGet לא עושה כלום.
+var LOGIN_PAGE = false, APP = 'https://rotem-study.github.io/';
 var MAX_TRIES = 10; // ניסיונות שגויים של הקוד הקצר, ואז נעילה עד שמכשיר שכבר מחובר בוחר קוד מחדש
 var CHUNK = 2800; // ערך אחד מוגבל ל-9KB, ותו בעברית תופס עד 3 בתים
 
@@ -27,15 +30,29 @@ function setCode_(P, q) {
   P.setProperties({ SALT: salt, CODE: sha_(salt + code), KEY: q.k, TRIES: '0' });
   return { ok: true, t: P.getProperty('TOKEN') };
 }
-// פתיחת מכשיר עם הקוד הקצר. הספירה כוללת את כל הניסיונות, כי ל-Apps Script אין כתובת של השולח
+function doGet() {
+  if (!LOGIN_PAGE) return ContentService.createTextOutput('');
+  var n = ('0000000' + parseInt(sha_(random_()).slice(0, 12), 16) % 1e8).slice(-8);
+  PropertiesService.getScriptProperties().setProperty('TICKET', JSON.stringify({ h: sha_(n), x: Date.now() + 10 * 60000, n: 0 }));
+  return HtmlService.createHtmlOutput('<div dir="rtl" style="font:18px/1.6 Arial,sans-serif;max-width:420px;margin:12vh auto;padding:0 20px;text-align:center;color:#25132f"><h1 style="font-size:26px">Google אישרה שזה החשבון שלך</h1><p><a target="_top" href="' + APP + '#t=' + n + '" style="display:inline-block;background:#43195a;color:#fff;padding:14px 26px;border-radius:12px;text-decoration:none;font-weight:bold">המשך לאפליקציה</a></p><p>אם האפליקציה המותקנת לא נפתחת, הקלידי בה את המספר:</p><p style="font-size:34px;font-weight:bold;letter-spacing:3px" dir="ltr">' + n + '</p><p style="font-size:15px">המספר תקף ל-10 דקות ולכניסה אחת.</p></div>').setTitle('כניסה - הלמידה שלי').addMetaTag('viewport', 'width=device-width,initial-scale=1');
+}
+// המספר מדף הכניסה: חד-פעמי, ל-10 דקות, ועד 10 ניחושים
+function ticket_(P, n) {
+  var k = JSON.parse(P.getProperty('TICKET') || 'null');
+  if (!k || k.x < Date.now() || k.n >= 10) return false;
+  if (sha_(String(n || '').replace(/\D/g, '')) === k.h) return true;
+  k.n++; P.setProperty('TICKET', JSON.stringify(k)); return false;
+}
+// פתיחת מכשיר: אישור מ-Google ואז הקוד הקצר. הספירה כוללת את כל הניסיונות, כי ל-Apps Script אין כתובת של השולח
 function unlock_(P, q) {
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
+    if (!ticket_(P, q.ticket)) return { ok: false, error: 'google' };
     if (!P.getProperty('CODE')) return { ok: false, error: 'no_code' };
     var tries = Number(P.getProperty('TRIES') || 0);
     if (tries >= MAX_TRIES) return { ok: false, error: 'locked' };
     if (sha_(P.getProperty('SALT') + String(q.code || '').slice(0, 100)) !== P.getProperty('CODE')) { P.setProperty('TRIES', String(tries + 1)); return { ok: false, error: 'wrong', left: MAX_TRIES - tries - 1 }; }
-    P.setProperty('TRIES', '0');
+    P.setProperty('TRIES', '0'); P.deleteProperty('TICKET');
     return { ok: true, t: P.getProperty('TOKEN'), k: P.getProperty('KEY') };
   } finally { lock.releaseLock(); }
 }

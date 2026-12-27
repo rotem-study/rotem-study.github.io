@@ -33,28 +33,28 @@ test('הלו"ז לא נכנס על אירועים ולא עובר את יום ה
   assert.ok(t.length); for (const x of t) { assert.ok(x.d <= courses.find(c => c.id === x.course).exam); if (x.d === '2027-01-03') assert.ok(x.start >= '17:15'); }
 });
 const KEY = 'k'.repeat(43), HASH = require('crypto').createHash('sha256').update(KEY).digest('hex');
-const ready = () => { const s = makeServer(); s.run(`SETUP = { calendar: 'cal', keyHash: '${HASH}' }; setup()`); return s; };
+const ready = () => { const s = makeServer(); s.open = code => s.post({ action: 'unlock', code, ticket: s.ticket() }); s.run(`SETUP = { calendar: 'cal', keyHash: '${HASH}' }; setup()`); return s; };
 test('setup דורש יומן ו-hash, ולא מדפיס סודות', () => {
   const s = makeServer(); assert.throws(() => s.run('setup()'));
   s.run(`SETUP = { calendar: 'cal', keyHash: '' }`); assert.throws(() => s.run('setup()'));
   assert.deepEqual(ready().logs, ['מוכן']);
 });
 test('קוד קצר: רק מי שמחזיק במפתח בוחר אותו, והוא פותח מכשיר חדש', () => {
-  const s = ready(); assert.equal(s.post({ action: 'unlock', code: 'שלוש מילים כאן' }).error, 'no_code');
+  const s = ready(); assert.equal(s.open('שלוש מילים כאן').error, 'no_code');
   assert.equal(s.post({ action: 'setcode', code: 'שלוש מילים כאן', k: 'x'.repeat(43) }).error, 'auth');
   assert.equal(s.post({ action: 'setcode', code: 'שלוש מילים כאן' }).error, 'auth');
   assert.equal(s.post({ action: 'setcode', code: 'קצר', k: KEY }).error, 'short');
   assert.equal(s.post({ action: 'setcode', code: 'שלוש מילים כאן', k: KEY }).t, s.token);
-  assert.deepEqual(s.post({ action: 'unlock', code: 'שלוש מילים כאן' }), { ok: true, t: s.token, k: KEY });
+  assert.deepEqual(s.open('שלוש מילים כאן'), { ok: true, t: s.token, k: KEY });
   assert.ok(![...s.props.values()].some(v => v.includes('שלוש')), 'הקוד עצמו לא נשמר');
   assert.ok(!s.post({ action: 'sync', since: 0, token: s.token }).changes.length);
 });
 test('אחרי 10 ניסיונות ננעל גם לקוד הנכון, ובחירת קוד מחדש משחררת', () => {
   const s = ready(); s.post({ action: 'setcode', code: 'rightcode', k: KEY });
-  s.post({ action: 'unlock', code: 'wrong' }); assert.ok(s.post({ action: 'unlock', code: 'rightcode' }).ok); // הצלחה מאפסת
-  for (let i = 9; i >= 0; i--) assert.deepEqual(s.post({ action: 'unlock', code: 'wrong' + i }), { ok: false, error: 'wrong', left: i });
-  assert.equal(s.post({ action: 'unlock', code: 'rightcode' }).error, 'locked');
-  s.post({ action: 'setcode', code: 'newcode99', k: KEY }); assert.ok(s.post({ action: 'unlock', code: 'newcode99' }).ok);
+  s.open('wrong'); assert.ok(s.open('rightcode').ok); // הצלחה מאפסת
+  for (let i = 9; i >= 0; i--) assert.deepEqual(s.open('wrong' + i), { ok: false, error: 'wrong', left: i });
+  assert.equal(s.open('rightcode').error, 'locked');
+  s.post({ action: 'setcode', code: 'newcode99', k: KEY }); assert.ok(s.open('newcode99').ok);
   s.run('replaceToken()'); assert.equal(s.post({ action: 'sync', since: 0, token: s.token }).error, 'auth');
 });
 test('סריקת היומן: בסיס שקט, ואז נוסף, הוזז וירד', () => {
@@ -72,4 +72,12 @@ test('מייל: רק עם הסוד הנכון, בלי כפילויות, ובלי
   assert.ok(s.post({ action: 'mail', secret: sec, items: [it(2), it(1)] }).ok); assert.ok(s.post({ action: 'mail', secret: sec, items: [it(2), it(3)] }).ok);
   const v = s.post({ action: 'sync', since: 0, token: s.token }).changes.find(c => c.p === 'meta/mail').v; assert.deepEqual(v.items.map(x => x.id), ['x1', 'x2', 'x3']); assert.equal(v.items[0].t, 'הודעה 1'); assert.equal(v.items[0].x.length, 240);
   assert.equal(s.post({ action: 'sync', since: 0, token: sec }).error, 'auth');
+});
+test('בלי אישור Google הקוד לבדו לא פותח, והמספר חד-פעמי ופג', () => {
+  const s = ready(), go = ticket => s.post({ action: 'unlock', code: 'rightcode', ticket }); s.post({ action: 'setcode', code: 'rightcode', k: KEY });
+  assert.equal(s.run('doGet()').h, undefined); assert.equal(go().error, 'google');
+  const a = s.ticket(); assert.equal(go('x').error, 'google'); assert.ok(go(a).ok); assert.equal(go(a).error, 'google');
+  const b = s.ticket(); s.props.set('TICKET', JSON.stringify({ ...JSON.parse(s.props.get('TICKET')), x: 1 })); assert.equal(go(b).error, 'google');
+  const c = s.ticket(); for (let i = 0; i < 10; i++) go('1'); assert.equal(go(c).error, 'google');
+  assert.equal(s.props.get('TRIES'), '0'); // ניחושים בלי Google לא נועלים את הקוד
 });

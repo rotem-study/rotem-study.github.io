@@ -14,6 +14,10 @@ jobs:
         with: { node-version: 22 }
       - run: npm test
       - run: npm run build
+      # קובצי הלימוד, מוצפנים, יושבים בענף נפרד ומצטרפים לאתר אחרי הבנייה
+      - uses: actions/checkout@v7
+        with: { ref: library, path: library }
+      - run: mkdir -p dist/library && find library -maxdepth 1 -type f -regextype posix-extended -regex '.*/[0-9a-f]{24}' -exec cp -t dist/library {} +
       - uses: actions/upload-pages-artifact@v5
         with: { path: dist }
   deploy:

@@ -98,12 +98,20 @@ function status() {
   el.textContent = !cfg?.t ? 'שמור במכשיר' : problem === 'auth' ? 'הקוד לא התקבל' : !navigator.onLine || problem === 'offline' ? (wait ? 'אין אינטרנט, יסונכרן אחר כך' : 'אין אינטרנט') : problem ? 'הסנכרון נכשל, לנסות שוב' : wait || syncing ? 'מסנכרן' : 'מסונכרן';
 }
 
+/* ---------- ספריית הקבצים: נשמרת במכשיר מוצפנת, ומפוענחת רק בפתיחה ---------- */
+const libUrl = id => new URL('library/' + id, location.href).href, libBox = () => caches.open('library');
+const lib = {
+  have: async () => new Set((await (await libBox()).keys()).map(r => r.url.split('/').pop())),
+  async fetch(id) { const c = await libBox(); let r = await c.match(libUrl(id)); if (r) return r; if (!navigator.onLine) throw { code: 'offline' }; try { r = await fetch(libUrl(id), { cache: 'no-store' }); } catch { throw { code: 'offline' }; } if (!r.ok) throw { code: 'missing' }; try { await c.put(libUrl(id), r.clone()); } catch { throw { code: 'full' }; } return r; },
+  async open(id) { const b = new Uint8Array(await (await lib.fetch(id)).arrayBuffer()), key = await crypto.subtle.importKey('raw', b64(cfg.k), 'AES-GCM', false, ['decrypt']); return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12) }, key, b.subarray(12))); },
+  drop: async ids => { const c = await libBox(); for (const id of ids) await c.delete(libUrl(id)); }
+};
 /* ---------- מה ש-app.js מקבל ---------- */
 const downloads = { save: async ({ filename, data }) => { const u = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: filename.endsWith('.ics') ? 'text/calendar' : 'application/octet-stream' })), a = document.createElement('a'); a.href = u; a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); return { status: 'saved' }; } };
 const mcp = { callTool: async (_s, _t, i) => ({ payload: await call({ action: 'calendar', from: i.startTime.slice(0, 10), to: i.endTime.slice(0, 10) }) }) };
 const desktop = { install: { state: async () => installEvt ? 'available' : 'unavailable', request: async () => { await installEvt?.prompt(); installEvt = null; dispatchEvent(new Event('platform-change')); } } };
 window.claude = { use: async n => ({ db, downloads, desktop, mcp: cfg?.t ? mcp : null })[n] ?? null };
-window.Platform = { device: () => device(), check: () => check(), standalone: matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, ios: /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) };
+window.Platform = { lib, device: () => device(), check: () => check(), standalone: matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, ios: /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) };
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; dispatchEvent(new Event('platform-change')); });
 addEventListener('online', sync); addEventListener('offline', status);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && idb) sync(); });
@@ -134,20 +142,21 @@ async function updates() {
 }
 
 /* ---------- פתיחה ---------- */
-const WHY = { offline: 'צריך אינטרנט בפעם הראשונה. אחר כך האפליקציה עובדת גם בלעדיו.', no_code: 'עוד לא נבחר קוד. בוחרים אותו במכשיר שכבר מחובר, במסך "עוד".', locked: 'היו יותר מדי ניסיונות שגויים, והפתיחה ננעלה. במכשיר שכבר מחובר, במסך "עוד", בחרי קוד מחדש.', short: 'הקוד צריך להיות באורך 8 תווים לפחות.', auth: 'המכשיר הזה לא מזוהה.' };
+const WHY = { google: 'צריך קודם להיכנס עם Google. האישור תקף ל-10 דקות ולכניסה אחת.', offline: 'צריך אינטרנט בפעם הראשונה. אחר כך האפליקציה עובדת גם בלעדיו.', no_code: 'עוד לא נבחר קוד. בוחרים אותו במכשיר שכבר מחובר, במסך "עוד".', locked: 'היו יותר מדי ניסיונות שגויים, והפתיחה ננעלה. במכשיר שכבר מחובר, במסך "עוד", בחרי קוד מחדש.', short: 'הקוד צריך להיות באורך 8 תווים לפחות.', auth: 'המכשיר הזה לא מזוהה.' };
 const why = e => e?.code === 'wrong' ? `הקוד לא נכון. ${e.left === 1 ? 'נשאר ניסיון אחד' : `נשארו ${e.left} ניסיונות`}.` : WHY[e?.code] || 'השרת לא ענה. נסי שוב בעוד רגע.';
-function setup(msg) {
+function setup(msg, ticket = '') {
   $('#nav').hidden = true;
-  $('#view').innerHTML = `<section class="hero band"><form id="codeForm" class="stack" style="max-width:420px"><h1>שלום</h1><p>הקלידי את הקוד שלך. עושים את זה פעם אחת בכל מכשיר.</p><label>הקוד שלי<input id="code" type="password" autocomplete="current-password" spellcheck="false" autocapitalize="off" dir="auto"></label><p id="codeMsg" role="alert"></p><p class="row"><button class="pri" type="submit">פתיחה</button><button type="button" id="codeEye">הצגת הקוד</button></p></form></section>`;
+  $('#view').innerHTML = `<section class="band"><form id="codeForm" class="card stack login"><h1>שלום</h1><p>האפליקציה נפתחת רק עם חשבון Google של הבעלים ועם הקוד האישי. עושים את זה פעם אחת בכל מכשיר.</p>
+  ${ticket ? '<p class="okay">חשבון Google אושר</p>' : `<a class="btn pri" id="gLogin" href="${window.LOGIN || '#'}">כניסה עם Google</a><details class="more" id="gMore"><summary>יש לי מספר מדף הכניסה</summary><label>המספר, 8 ספרות<input id="ticket" inputmode="numeric" autocomplete="one-time-code" dir="ltr"></label></details>`}
+  <label>הקוד שלי<input id="code" type="password" autocomplete="current-password" spellcheck="false" autocapitalize="off" dir="auto"></label><p id="codeMsg" role="alert"></p><p class="row"><button class="pri" type="submit">פתיחה</button><button type="button" id="codeEye">הצגת הקוד</button></p></form></section>`;
   $('#codeMsg').textContent = msg || '';
   $('#codeEye').onclick = () => { const i = $('#code'), hid = i.type === 'password'; i.type = hid ? 'text' : 'password'; $('#codeEye').textContent = hid ? 'הסתרת הקוד' : 'הצגת הקוד'; };
   $('#codeForm').onsubmit = async ev => {
-    ev.preventDefault(); const raw = $('#code').value, go = $('#codeForm [type=submit]'); if (!raw.trim() || go.disabled) return;
+    ev.preventDefault(); const raw = $('#code').value, go = $('#codeForm [type=submit]'), n = ticket || $('#ticket').value; if (!raw.trim() || go.disabled) return;
+    if (!n.trim()) { $('#codeMsg').textContent = WHY.google; return; }
     go.disabled = true; $('#codeMsg').textContent = 'רגע, פותח.';
-    try {
-      if (!parseCode(raw)) { const j = await post({ action: 'unlock', code: tidy(raw) }); if (!await accept(toCode({ v: 1, k: j.k, t: j.t }))) throw { code: 'server' }; }
-      else if (!await accept(raw)) throw { code: 'auth' };
-    } catch (e) { if ($('#codeMsg')) { $('#codeMsg').textContent = why(e); go.disabled = false; } }
+    try { const j = await post({ action: 'unlock', code: tidy(raw), ticket: n }); if (!await accept(toCode({ v: 1, k: j.k, t: j.t }))) throw { code: 'server' }; }
+    catch (e) { if (!$('#codeMsg')) return; if (e?.code === 'google' && ticket) return setup(WHY.google); $('#codeMsg').textContent = why(e); go.disabled = false; }
   };
 }
 async function accept(raw) {
@@ -179,7 +188,7 @@ function device() {
   let sure = false;
   q('#devOut').onclick = async () => {
     if (!sure) { sure = true; q('#devOut').textContent = 'כן, למחוק מהמכשיר'; return msg(on && !wait ? 'הנתונים יימחקו מהמכשיר הזה. העותק המסונכרן נשאר.' : 'הסימונים והשינויים בלו"ז יימחקו מהמכשיר הזה, ואין להם עותק אחר.'); }
-    await tx('docs', 'readwrite', s => { s.clear(); }); await tx('sys', 'readwrite', s => { s.clear(); }); location.reload();
+    await tx('docs', 'readwrite', s => { s.clear(); }); await tx('sys', 'readwrite', s => { s.clear(); }); await caches.delete('library'); location.reload();
   };
 }
 let ran = false;
@@ -187,10 +196,11 @@ function run() { if (ran) return; ran = true; $('#nav').hidden = false; const s 
 (async () => {
   updates();
   try { await load(); } catch { $('#view').innerHTML = '<section class="band"><h1>הדפדפן לא מאפשר לשמור נתונים</h1><p>נסי לצאת ממצב גלישה בסתר.</p></section>'; return; }
-  const link = location.hash.startsWith('#k=') ? location.hash : '';
+  const link = location.hostname === 'localhost' && location.hash.startsWith('#k=') ? location.hash : ''; // לבדיקות בלבד
+  const ticket = /^#t=(\d{8})$/.exec(location.hash)?.[1]; if (ticket) history.replaceState(null, '', location.pathname);
   if (link) { history.replaceState(null, '', location.pathname); if (await accept(link)) return; return setup('הקישור לא תקין. אפשר להדביק את הקוד כאן.'); }
   cfg = sys.code ? parseCode(sys.code) : null;
-  if (!cfg) return setup();
+  if (!cfg) return setup('', ticket);
   run(); loadPack().catch(e => console.error(e));
 })();
 }
