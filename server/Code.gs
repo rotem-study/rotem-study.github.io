@@ -1,7 +1,19 @@
 // רץ בחשבון גוגל של בעלת האפליקציה. שומר את הלו"ז והסימונים, וקורא מהיומן.
 // ההרשאה ליומן היא calendar.readonly (ראי appsscript.json): הסקריפט לא יכול ליצור, לשנות או למחוק אירועים.
-// Script Properties שצריך להגדיר: TOKEN (מתוך הקוד האישי), CALENDAR_ID
+// התקנה: ממלאים את SETUP, פורסים כאפליקציית אינטרנט, ומריצים את setup מהעורך. ביומן ההפעלה מופיע קוד חיבור להדבקה באפליקציה.
+var SETUP = { url: '', calendar: '' }; // כתובת הפריסה (‎/exec) ושם היומן. הסוד עצמו נוצר כאן ולא נכתב בקוד
 var CHUNK = 2800; // ערך אחד מוגבל ל-9KB, ותו בעברית תופס עד 3 בתים
+
+function setup() {
+  var P = PropertiesService.getScriptProperties(), cals = CalendarApp.getCalendarsByName(SETUP.calendar);
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(SETUP.url)) throw new Error('חסרה כתובת הפריסה ב-SETUP.url');
+  if (cals.length !== 1) throw new Error('נמצאו ' + cals.length + ' יומנים בשם הזה');
+  P.setProperty('CALENDAR_ID', cals[0].getId());
+  if (!P.getProperty('TOKEN')) P.setProperty('TOKEN', (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''));
+  console.log(Utilities.base64EncodeWebSafe(JSON.stringify({ v: 1, u: SETUP.url, t: P.getProperty('TOKEN') })).replace(/=+$/, ''));
+}
+// אם הקוד דלף: מחליף את הסוד. אחרי ההרצה צריך להדביק את הקוד החדש בכל מכשיר.
+function replaceToken() { PropertiesService.getScriptProperties().deleteProperty('TOKEN'); setup(); }
 
 function doPost(e) {
   var out;

@@ -40,6 +40,9 @@ const b64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), 
 function parseCode(s) {
   try { const o = JSON.parse(new TextDecoder().decode(b64(String(s).trim().replace(/^.*#k=/, '')))); return o.k && b64(o.k).length === 32 && (!o.u || /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(o.u)) ? o : null; } catch { return null; }
 }
+// קוד חיבור מ-Apps Script: כתובת וסוד, בלי מפתח החומר. מתאחד עם המפתח שכבר במכשיר
+const toCode = o => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function linkCode(s) { try { const o = JSON.parse(new TextDecoder().decode(b64(String(s).trim()))); return !o.k && o.u && o.t ? o : null; } catch { return null; } }
 async function decrypt(file, k) {
   const key = await crypto.subtle.importKey('raw', b64(k), 'AES-GCM', false, ['decrypt']);
   return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(file.iv) }, key, b64(file.data))));
@@ -112,7 +115,8 @@ function setup(msg) {
   $('#codeMsg').textContent = msg || '';
   $('#codeForm').onsubmit = async ev => {
     ev.preventDefault(); const raw = $('#code').value;
-    if (!await accept(raw)) $('#codeMsg').textContent = 'הקוד לא תקין או לא מלא. העתיקי אותו שוב, מההתחלה ועד הסוף.';
+    if (linkCode(raw)) $('#codeMsg').textContent = 'זה קוד החיבור לסנכרון. פתחי קודם עם הקוד האישי, ואז הדביקי אותו בחלון המכשיר.';
+    else if (!await accept(raw)) $('#codeMsg').textContent = 'הקוד לא תקין או לא מלא. העתיקי אותו שוב, מההתחלה ועד הסוף.';
   };
 }
 async function accept(raw) {
@@ -125,14 +129,15 @@ async function accept(raw) {
 function device() {
   const d = document.createElement('dialog'), wait = [...recs.values()].filter(r => r.dirty).length; d.setAttribute('aria-labelledby', 'devT');
   d.innerHTML = `<form class="stack" id="devForm"><h2 id="devT">המכשיר הזה</h2><p>${cfg.u ? (sys.last ? `סונכרן לאחרונה ב-${new Date(sys.last).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}.` : 'עוד לא סונכרן.') : 'הסימונים נשמרים רק במכשיר הזה. סנכרון בין מכשירים עוד לא הופעל.'}</p>
-  <label>קוד אישי חדש<input id="devCode" autocomplete="off" spellcheck="false" dir="ltr"></label><p id="devMsg" role="alert"></p>
-  <div class="row"><button class="pri" type="submit">החלפת קוד</button>${cfg.u ? '<button type="button" id="devSync">סנכרון עכשיו</button>' : ''}<button type="button" id="devOut">ניתוק המכשיר</button><button type="button" id="devX">סגירה</button></div></form>`;
+  <label>${cfg.u ? 'קוד אישי חדש' : 'קוד חיבור או קוד אישי חדש'}<input id="devCode" autocomplete="off" spellcheck="false" dir="ltr"></label><p id="devMsg" role="alert"></p>
+  <div class="row"><button class="pri" type="submit">${cfg.u ? 'החלפת קוד' : 'שמירת הקוד'}</button><button type="button" id="devShow">העתקת הקוד למכשיר נוסף</button>${cfg.u ? '<button type="button" id="devSync">סנכרון עכשיו</button>' : ''}<button type="button" id="devOut">ניתוק המכשיר</button><button type="button" id="devX">סגירה</button></div></form>`;
   const q = i => d.querySelector(i), msg = t => { q('#devMsg').textContent = t; };
   document.body.append(d); d.onclose = () => d.remove(); d.showModal();
+  q('#devShow').onclick = async () => { try { await navigator.clipboard.writeText(toCode(cfg)); msg('הקוד האישי הועתק. הדביקי אותו במכשיר השני, ואל תשלחי אותו לאף אחד.'); } catch { q('#devCode').value = toCode(cfg); q('#devCode').select(); msg('הקוד מופיע בשדה. העתיקי אותו למכשיר השני.'); } };
   q('#devX').onclick = () => d.close();
   if (cfg.u) q('#devSync').onclick = () => { d.close(); sync(); };
   q('#devForm').onsubmit = async e => {
-    e.preventDefault(); const old = cfg, raw = q('#devCode').value, c = parseCode(raw);
+    e.preventDefault(); const old = cfg, typed = q('#devCode').value, link = linkCode(typed), raw = link ? toCode({ v: 1, u: link.u, t: link.t, k: old.k }) : typed, c = parseCode(raw);
     if (c) { cfg = c; try { sys.packAt = 0; await loadPack(); } catch { cfg = old; return msg('הקוד לא מתאים לחומר. בדקי שהעתקת את הקוד החדש.'); } sys.code = raw.trim().replace(/^.*#k=/, ''); if (c.u !== old.u) sys.since = 0; await saveSys(); location.reload(); } else msg('הקוד לא תקין או לא מלא. העתיקי אותו שוב, מההתחלה ועד הסוף.');
   };
   let sure = false;

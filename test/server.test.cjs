@@ -32,3 +32,12 @@ test('הלו"ז לא נכנס על אירועים ולא עובר את יום ה
   const t = E.build({ settings: {}, courses, busy });
   assert.ok(t.length); for (const x of t) { assert.ok(x.d <= courses.find(c => c.id === x.course).exam); if (x.d === '2027-01-03') assert.ok(x.start >= '17:15'); }
 });
+test('ההתקנה יוצרת סוד חדש ומדפיסה קוד חיבור', () => {
+  const s = makeServer(), url = 'https://script.google.com/macros/s/AB_c-1/exec', last = () => JSON.parse(Buffer.from(s.logs.at(-1), 'base64url'));
+  assert.throws(() => s.run('setup()'));
+  s.run(`SETUP = { url: '${url}', calendar: 'cal' }; replaceToken()`); const a = last();
+  assert.equal(a.u, url); assert.equal(a.t.length, 64); assert.equal(s.post({ action: 'sync', since: 0, token: a.t }).ok, true);
+  s.run('setup()'); assert.equal(last().t, a.t);
+  s.run('replaceToken()'); assert.equal(s.post({ action: 'sync', since: 0, token: a.t }).error, 'auth');
+  s.run("SETUP.calendar = 'אין כזה'"); assert.throws(() => s.run('setup()'));
+});
