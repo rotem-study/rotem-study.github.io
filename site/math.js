@@ -1,5 +1,5 @@
 // נוסחאות בתוך טקסט עברי. בין שני סימני ` כותבים נוסחה:
-// x^2, x^{n+1}, a_{ij}, \frac{a}{b}, \sqrt{x}, \cbrt{x}, \lim{x→0}, \mat{1,2;3,4}, \det{1,2;3,4}, \sys{שורה;שורה} (פסיק מפריד עמודות)
+// x^2, x^{n+1}, a_{ij}, \frac{a}{b}, \sqrt{x}, \cbrt{x}, \bar{x}, \lim{x→0}, \mat{1,2;3,4}, \det{1,2;3,4}, \sys{שורה;שורה} (פסיק מפריד עמודות)
 (function (root) {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const ROW = { mat: 1, det: 1, sys: 1 };
@@ -23,7 +23,7 @@
     return out;
   }
   // משתנים נטויים, שמות כמו ln ו-MC ישרים, ומינוס אמיתי במקום מקף (שגם לא נשבר בסוף שורה)
-  const UPRIGHT = /^(ln|log|lim|max|min|rank|MC|MR)$/;
+  const UPRIGHT = /^(ln|log|lim|max|min|rank|MC|MR|MAD)$/;
   const vars = s => s.replace(/-/g, '\u2212').split(/([A-Za-z]+)/).filter(x => x).map(x => [x, /^[A-Za-z]/.test(x) && !UPRIGHT.test(x)]);
   const BRACE = '<svg class="br" viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true"><path d="M9 1C4 1 6 14 6 30S5 48 1 50C5 52 6 54 6 70S4 99 9 99"/></svg>';
   const html = (n, top) => n.map(x => {
@@ -32,10 +32,11 @@
     if (x.t === 'frac') return `<span class="fr"><span>${html(x.a)}</span><span>${html(x.b)}</span></span>`;
     if (x.t === 'sup' || x.t === 'sub') return `<${x.t}>${html(x.a)}</${x.t}>`;
     if (x.t === 'lim') return `<span class="lm"><span>lim</span><span>${html(x.a)}</span></span>`;
+    if (x.t === 'bar') return `<span class="ov">${html(x.a)}</span>`;
     return `<span class="rt">${x.t === 'cbrt' ? '<sup>3</sup>' : ''}√<span>${html(x.a)}</span></span>`;
   }).join('');
   // ניסוח להקראה
-  const say = n => n.map(x => typeof x === 'string' ? x : x.rows ? `${{ mat: 'מטריצה', det: 'דטרמיננטה', sys: 'מערכת' }[x.t]}: ${x.rows.map(r => r.map(say).join(' , ')).join(' ; ')}` : x.t === 'frac' ? `(${say(x.a)}) חלקי (${say(x.b)})` : x.t === 'sup' ? ` בחזקת (${say(x.a)}) ` : x.t === 'sub' ? ` ${say(x.a)} ` : x.t === 'lim' ? `גבול כאשר ${say(x.a)} של ` : `${x.t === 'cbrt' ? 'שורש שלישי' : 'שורש'} של (${say(x.a)})`).join('');
+  const say = n => n.map(x => typeof x === 'string' ? x : x.rows ? `${{ mat: 'מטריצה', det: 'דטרמיננטה', sys: 'מערכת' }[x.t]}: ${x.rows.map(r => r.map(say).join(' , ')).join(' ; ')}` : x.t === 'frac' ? `(${say(x.a)}) חלקי (${say(x.b)})` : x.t === 'sup' ? ` בחזקת (${say(x.a)}) ` : x.t === 'sub' ? ` ${say(x.a)} ` : x.t === 'lim' ? `גבול כאשר ${say(x.a)} של ` : x.t === 'bar' ? `${say(x.a)} גג` : `${x.t === 'cbrt' ? 'שורש שלישי' : 'שורש'} של (${say(x.a)})`).join('');
   const parts = s => String(s ?? '').split('`');
   const toHTML = s => {
     const p = parts(s), J = '\u2060'; // מחבר בלתי נראה: סימן פיסוק נשאר צמוד לנוסחה
@@ -73,6 +74,7 @@
     }
     if (e.t === 'sup' || e.t === 'sub') { const a = box(e.a, z * .7, x, wt), d = e.t === 'sup' ? -z * .42 : z * .18; return { w: a.w + z * .04, up: a.up - d, dn: a.dn + d, draw(X, Y) { a.draw(X, Y + d); } }; }
     if (e.t === 'lim') { const a = box(['lim'], z, x, wt), b = box(e.a, z * .6, x, wt), w = Math.max(a.w, b.w); return { w: w + z * .18, up: a.up, dn: z * .1 + b.up + b.dn, draw(X, Y) { a.draw(X + (w - a.w) / 2, Y); b.draw(X + (w - b.w) / 2, Y + z * .1 + b.up); } }; }
+    if (e.t === 'bar') { const a = box(e.a, z, x, wt), up = /^[a-z]$/.test(e.a[0]) ? z * .56 : z * .76; return { w: a.w, up: Math.max(a.up, up + z * .06), dn: a.dn, draw(X, Y) { a.draw(X, Y); line([X + z * .04, Y - up], [X + a.w, Y - up]); } }; }
     const a = box(e.a, z, x, wt), k = z * .5 + (e.t === 'cbrt' ? z * .12 : 0);
     return { w: k + a.w + z * .12, up: a.up + z * .12, dn: a.dn, draw(X, Y) {
       const t = Y - a.up - z * .06; line([X + k - z * .45, Y - z * .25], [X + k - z * .34, Y - z * .3], [X + k - z * .18, Y + a.dn * .8], [X + k, t], [X + k + a.w + z * .06, t]);
