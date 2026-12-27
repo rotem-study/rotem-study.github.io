@@ -1,25 +1,52 @@
 // רץ בחשבון גוגל של בעלת האפליקציה. שומר את הלו"ז והסימונים, וקורא מהיומן.
 // ההרשאה ליומן היא calendar.readonly (ראי appsscript.json): הסקריפט לא יכול ליצור, לשנות או למחוק אירועים.
-// התקנה: ממלאים את SETUP, פורסים כאפליקציית אינטרנט, ומריצים את setup מהעורך. ביומן ההפעלה מופיע קוד חיבור להדבקה באפליקציה.
-var SETUP = { url: '', calendar: '' }; // כתובת הפריסה (‎/exec) ושם היומן. הסוד עצמו נוצר כאן ולא נכתב בקוד
+// התקנה: ממלאים את SETUP, מריצים את setup מהעורך ופורסים כאפליקציית אינטרנט.
+var SETUP = { calendar: '', keyHash: '' }; // שם היומן, ו-SHA-256 של מפתח החומר. הסודות עצמם לא נכתבים בקוד
+var MAX_TRIES = 10; // ניסיונות שגויים של הקוד הקצר, ואז נעילה עד שמכשיר שכבר מחובר בוחר קוד מחדש
 var CHUNK = 2800; // ערך אחד מוגבל ל-9KB, ותו בעברית תופס עד 3 בתים
 
 function setup() {
   var P = PropertiesService.getScriptProperties(), cals = CalendarApp.getCalendarsByName(SETUP.calendar);
-  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(SETUP.url)) throw new Error('חסרה כתובת הפריסה ב-SETUP.url');
   if (cals.length !== 1) throw new Error('נמצאו ' + cals.length + ' יומנים בשם הזה');
-  P.setProperty('CALENDAR_ID', cals[0].getId());
-  if (!P.getProperty('TOKEN')) P.setProperty('TOKEN', (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''));
-  console.log(Utilities.base64EncodeWebSafe(JSON.stringify({ v: 1, u: SETUP.url, t: P.getProperty('TOKEN') })).replace(/=+$/, ''));
+  if (!/^[0-9a-f]{64}$/.test(SETUP.keyHash)) throw new Error('חסר SETUP.keyHash');
+  P.setProperty('CALENDAR_ID', cals[0].getId()); P.setProperty('KEY_HASH', SETUP.keyHash);
+  if (!P.getProperty('TOKEN')) P.setProperty('TOKEN', random_());
+  console.log('מוכן');
 }
-// אם הקוד דלף: מחליף את הסוד. אחרי ההרצה צריך להדביק את הקוד החדש בכל מכשיר.
-function replaceToken() { PropertiesService.getScriptProperties().deleteProperty('TOKEN'); setup(); }
+// מנתק את כל המכשירים מהסנכרון (למשל אם טלפון אבד). אחר כך מקלידים את הקוד הקצר מחדש בכל מכשיר.
+function replaceToken() { PropertiesService.getScriptProperties().setProperty('TOKEN', random_()); }
+function random_() { return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''); }
+function sha_(s) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
+
+// בחירת הקוד הקצר: רק מי שמחזיק במפתח החומר עצמו. גם משחרר נעילה.
+function setCode_(P, q) {
+  var code = String(q.code || '');
+  if (!P.getProperty('KEY_HASH') || sha_(String(q.k || '')) !== P.getProperty('KEY_HASH')) return { ok: false, error: 'auth' };
+  if (code.length < 8 || code.length > 100) return { ok: false, error: 'short' };
+  var salt = random_();
+  P.setProperties({ SALT: salt, CODE: sha_(salt + code), KEY: q.k, TRIES: '0' });
+  return { ok: true, t: P.getProperty('TOKEN') };
+}
+// פתיחת מכשיר עם הקוד הקצר. הספירה כוללת את כל הניסיונות, כי ל-Apps Script אין כתובת של השולח
+function unlock_(P, q) {
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    if (!P.getProperty('CODE')) return { ok: false, error: 'no_code' };
+    var tries = Number(P.getProperty('TRIES') || 0);
+    if (tries >= MAX_TRIES) return { ok: false, error: 'locked' };
+    if (sha_(P.getProperty('SALT') + String(q.code || '').slice(0, 100)) !== P.getProperty('CODE')) { P.setProperty('TRIES', String(tries + 1)); return { ok: false, error: 'wrong', left: MAX_TRIES - tries - 1 }; }
+    P.setProperty('TRIES', '0');
+    return { ok: true, t: P.getProperty('TOKEN'), k: P.getProperty('KEY') };
+  } finally { lock.releaseLock(); }
+}
 
 function doPost(e) {
   var out;
   try {
     var q = JSON.parse(e.postData.contents), P = PropertiesService.getScriptProperties(), token = P.getProperty('TOKEN');
-    if (!token || token.length < 20 || q.token !== token) out = { ok: false, error: 'auth' };
+    if (q.action === 'unlock') out = unlock_(P, q);
+    else if (q.action === 'setcode') out = setCode_(P, q);
+    else if (!token || token.length < 20 || q.token !== token) out = { ok: false, error: 'auth' };
     else if (q.action === 'sync') out = sync_(P, q);
     else if (q.action === 'calendar') out = calendar_(P, q);
     else out = { ok: false, error: 'bad_request' };

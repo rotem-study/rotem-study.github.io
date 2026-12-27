@@ -37,12 +37,12 @@ const db = {
 
 /* ---------- קוד אישי וחומר מוצפן ---------- */
 const b64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-function parseCode(s) {
-  try { const o = JSON.parse(new TextDecoder().decode(b64(String(s).trim().replace(/^.*#k=/, '')))); return o.k && b64(o.k).length === 32 && (!o.u || /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(o.u)) ? o : null; } catch { return null; }
-}
-// קוד חיבור מ-Apps Script: כתובת וסוד, בלי מפתח החומר. מתאחד עם המפתח שכבר במכשיר
 const toCode = o => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-function linkCode(s) { try { const o = JSON.parse(new TextDecoder().decode(b64(String(s).trim()))); return !o.k && o.u && o.t ? o : null; } catch { return null; } }
+// מה ששמור במכשיר: {k: מפתח החומר, t: הסוד של הסנכרון}. אפשר להדביק אותו גם ידנית, אם הקוד הקצר לא זמין
+function parseCode(s) {
+  try { const o = JSON.parse(new TextDecoder().decode(b64(String(s).trim().replace(/^.*#k=/, '')))); return o.k && b64(o.k).length === 32 ? { v: 1, k: o.k, ...(o.t ? { t: o.t } : {}) } : null; } catch { return null; }
+}
+const tidy = s => s.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase(); // אותו קוד מכל מקלדת
 async function decrypt(file, k) {
   const key = await crypto.subtle.importKey('raw', b64(k), 'AES-GCM', false, ['decrypt']);
   return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(file.iv) }, key, b64(file.data))));
@@ -57,18 +57,19 @@ async function loadPack() {
 }
 
 /* ---------- סנכרון ---------- */
-async function call(body) {
-  if (!cfg?.u) throw { code: 'server_not_connected' };
+async function post(body) {
+  if (!window.SERVER) throw { code: 'server_not_connected' };
   if (!navigator.onLine) throw { code: 'offline' };
-  let r; try { r = await fetch(cfg.u, { method: 'POST', body: JSON.stringify({ ...body, token: cfg.t }) }); } catch { throw { code: 'offline' }; } // גוף טקסט פשוט: בלי בקשת CORS מקדימה
+  let r; try { r = await fetch(window.SERVER, { method: 'POST', body: JSON.stringify(body) }); } catch { throw { code: 'offline' }; } // גוף טקסט פשוט: בלי בקשת CORS מקדימה
   let j; try { j = await r.json(); } catch { throw { code: 'server' }; }
-  if (!j.ok) throw { code: j.error || 'server' };
+  if (!j.ok) throw { code: j.error || 'server', left: j.left };
   return j;
 }
+const call = async body => { if (!cfg?.t) throw { code: 'server_not_connected' }; return post({ ...body, token: cfg.t }); };
 let syncing = false, again = false, timer, problem = '';
 const syncSoon = () => { clearTimeout(timer); timer = setTimeout(sync, 1500); };
 async function sync() {
-  if (!cfg?.u) return status();
+  if (!cfg?.t) return status();
   if (syncing) { again = true; return; }
   syncing = true; problem = '';
   try {
@@ -94,62 +95,97 @@ async function sync() {
 function status() {
   if (!cfg) return; // המכשיר עוד לא נפתח עם קוד
   const el = $('#sync'), wait = [...recs.values()].filter(r => r.dirty).length; el.hidden = false;
-  el.textContent = !cfg?.u ? 'שמור במכשיר' : problem === 'auth' ? 'הקוד לא התקבל' : !navigator.onLine || problem === 'offline' ? (wait ? 'אין אינטרנט, יסונכרן אחר כך' : 'אין אינטרנט') : problem ? 'הסנכרון נכשל, לנסות שוב' : wait || syncing ? 'מסנכרן' : 'מסונכרן';
+  el.textContent = !cfg?.t ? 'שמור במכשיר' : problem === 'auth' ? 'הקוד לא התקבל' : !navigator.onLine || problem === 'offline' ? (wait ? 'אין אינטרנט, יסונכרן אחר כך' : 'אין אינטרנט') : problem ? 'הסנכרון נכשל, לנסות שוב' : wait || syncing ? 'מסנכרן' : 'מסונכרן';
 }
 
 /* ---------- מה ש-app.js מקבל ---------- */
 const downloads = { save: async ({ filename, data }) => { const u = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: filename.endsWith('.ics') ? 'text/calendar' : 'application/octet-stream' })), a = document.createElement('a'); a.href = u; a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); return { status: 'saved' }; } };
 const mcp = { callTool: async (_s, _t, i) => ({ payload: await call({ action: 'calendar', from: i.startTime.slice(0, 10), to: i.endTime.slice(0, 10) }) }) };
 const desktop = { install: { state: async () => installEvt ? 'available' : 'unavailable', request: async () => { await installEvt?.prompt(); installEvt = null; dispatchEvent(new Event('platform-change')); } } };
-window.claude = { use: async n => ({ db, downloads, desktop, mcp: cfg?.u ? mcp : null })[n] ?? null };
-window.Platform = { standalone: matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, ios: /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) };
+window.claude = { use: async n => ({ db, downloads, desktop, mcp: cfg?.t ? mcp : null })[n] ?? null };
+window.Platform = { device: () => device(), check: () => check(), standalone: matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, ios: /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) };
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; dispatchEvent(new Event('platform-change')); });
 addEventListener('online', sync); addEventListener('offline', status);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && idb) sync(); });
 setInterval(() => { if (!document.hidden && idb) sync(); }, 60000);
 
+/* ---------- עדכוני גרסה ---------- */
+// בפתיחה מתעדכנים לבד. אם גרסה חדשה מגיעה תוך כדי שימוש, מופיע כפתור והיא נכנסת רק בלחיצה
+let reg = null, touched = false, going = false;
+for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { touched = true; }, { once: true, capture: true });
+const apply = () => { going = true; $('#upd').disabled = true; if (reg?.waiting) reg.waiting.postMessage('go'); else location.reload(); };
+const offer = () => { if (!touched && performance.now() < 15000) apply(); else $('#upd').hidden = false; };
+async function check() {
+  if (!reg || !navigator.onLine) return false;
+  try { await reg.update(); } catch { return false; }
+  const w = reg.installing; if (w) await new Promise(ok => { w.addEventListener('statechange', () => { if (w.state !== 'installing') ok(); }); });
+  return !!reg.waiting;
+}
+async function updates() {
+  if (!('serviceWorker' in navigator)) return;
+  const sw = navigator.serviceWorker, had = !!sw.controller; $('#upd').onclick = apply;
+  sw.addEventListener('controllerchange', () => { if (going) location.reload(); else if (had) $('#upd').hidden = false; });
+  try { reg = await sw.register('sw.js'); } catch (e) { return console.error(e); }
+  if (!reg) return;
+  if (reg.waiting && sw.controller) offer();
+  const watch = w => w?.addEventListener('statechange', () => { if (w.state === 'installed' && sw.controller) offer(); });
+  watch(reg.installing); reg.addEventListener('updatefound', () => watch(reg.installing));
+  addEventListener('online', check); document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); }); setInterval(() => { if (!document.hidden) check(); }, 600000);
+}
+
 /* ---------- פתיחה ---------- */
+const WHY = { offline: 'צריך אינטרנט בפעם הראשונה. אחר כך האפליקציה עובדת גם בלעדיו.', no_code: 'עוד לא נבחר קוד. בוחרים אותו במכשיר שכבר מחובר, במסך "עוד".', locked: 'היו יותר מדי ניסיונות שגויים, והפתיחה ננעלה. במכשיר שכבר מחובר, במסך "עוד", בחרי קוד מחדש.', short: 'הקוד צריך להיות באורך 8 תווים לפחות.', auth: 'המכשיר הזה לא מזוהה.' };
+const why = e => e?.code === 'wrong' ? `הקוד לא נכון. ${e.left === 1 ? 'נשאר ניסיון אחד' : `נשארו ${e.left} ניסיונות`}.` : WHY[e?.code] || 'השרת לא ענה. נסי שוב בעוד רגע.';
 function setup(msg) {
   $('#nav').hidden = true;
-  $('#view').innerHTML = `<section class="hero band"><form id="codeForm" class="stack" style="max-width:560px"><h1>פתיחה במכשיר הזה</h1><p>הדביקי את הקוד האישי שלך. צריך לעשות את זה פעם אחת בכל מכשיר.</p><label>קוד אישי<input id="code" autocomplete="off" spellcheck="false" dir="ltr" style="color:var(--ink)"></label><p id="codeMsg" role="alert"></p><button class="pri" type="submit">פתיחה</button></form></section>`;
+  $('#view').innerHTML = `<section class="hero band"><form id="codeForm" class="stack" style="max-width:420px"><h1>שלום</h1><p>הקלידי את הקוד שלך. עושים את זה פעם אחת בכל מכשיר.</p><label>הקוד שלי<input id="code" type="password" autocomplete="current-password" spellcheck="false" autocapitalize="off" dir="auto"></label><p id="codeMsg" role="alert"></p><p class="row"><button class="pri" type="submit">פתיחה</button><button type="button" id="codeEye">הצגת הקוד</button></p></form></section>`;
   $('#codeMsg').textContent = msg || '';
+  $('#codeEye').onclick = () => { const i = $('#code'), hid = i.type === 'password'; i.type = hid ? 'text' : 'password'; $('#codeEye').textContent = hid ? 'הסתרת הקוד' : 'הצגת הקוד'; };
   $('#codeForm').onsubmit = async ev => {
-    ev.preventDefault(); const raw = $('#code').value;
-    if (linkCode(raw)) $('#codeMsg').textContent = 'זה קוד החיבור לסנכרון. פתחי קודם עם הקוד האישי, ואז הדביקי אותו בחלון המכשיר.';
-    else if (!await accept(raw)) $('#codeMsg').textContent = 'הקוד לא תקין או לא מלא. העתיקי אותו שוב, מההתחלה ועד הסוף.';
+    ev.preventDefault(); const raw = $('#code').value, go = $('#codeForm [type=submit]'); if (!raw.trim() || go.disabled) return;
+    go.disabled = true; $('#codeMsg').textContent = 'רגע, פותח.';
+    try {
+      if (!parseCode(raw)) { const j = await post({ action: 'unlock', code: tidy(raw) }); if (!await accept(toCode({ v: 1, k: j.k, t: j.t }))) throw { code: 'server' }; }
+      else if (!await accept(raw)) throw { code: 'auth' };
+    } catch (e) { if ($('#codeMsg')) { $('#codeMsg').textContent = why(e); go.disabled = false; } }
   };
 }
 async function accept(raw) {
   const c = parseCode(raw); if (!c) return false;
   cfg = c;
   try { await loadPack(); } catch { cfg = null; return false; }
-  sys.code = raw.trim().replace(/^.*#k=/, ''); await saveSys(); run(); return true;
+  sys.code = toCode(c); await saveSys(); run(); return true;
 }
-/* ---------- חלון המכשיר: מצב סנכרון, החלפת קוד וניתוק ---------- */
+/* ---------- חלון המכשיר: מצב סנכרון, בחירת הקוד הקצר וניתוק ---------- */
 function device() {
-  const d = document.createElement('dialog'), wait = [...recs.values()].filter(r => r.dirty).length; d.setAttribute('aria-labelledby', 'devT');
-  d.innerHTML = `<form class="stack" id="devForm"><h2 id="devT">המכשיר הזה</h2><p>${cfg.u ? (sys.last ? `סונכרן לאחרונה ב-${new Date(sys.last).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}.` : 'עוד לא סונכרן.') : 'הסימונים נשמרים רק במכשיר הזה. סנכרון בין מכשירים עוד לא הופעל.'}</p>
-  <label>${cfg.u ? 'קוד אישי חדש' : 'קוד חיבור או קוד אישי חדש'}<input id="devCode" autocomplete="off" spellcheck="false" dir="ltr"></label><p id="devMsg" role="alert"></p>
-  <div class="row"><button class="pri" type="submit">${cfg.u ? 'החלפת קוד' : 'שמירת הקוד'}</button><button type="button" id="devShow">העתקת הקוד למכשיר נוסף</button>${cfg.u ? '<button type="button" id="devSync">סנכרון עכשיו</button>' : ''}<button type="button" id="devOut">ניתוק המכשיר</button><button type="button" id="devX">סגירה</button></div></form>`;
+  const d = document.createElement('dialog'), wait = [...recs.values()].filter(r => r.dirty).length, on = !!cfg.t; d.setAttribute('aria-labelledby', 'devT');
+  d.innerHTML = `<form class="stack" id="devForm"><h2 id="devT">${on ? 'סנכרון והקוד שלי' : 'בחירת קוד קצר'}</h2><p>${on ? (sys.last ? `סונכרן לאחרונה ב-${new Date(sys.last).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}.` : 'עוד לא סונכרן.') : 'בחרי קוד שיהיה לך קל לזכור. איתו תפתחי את האפליקציה בכל מכשיר, והסימונים והלו"ז יסתנכרנו.'}</p>
+  <label>${on ? 'קוד חדש, אם רוצים להחליף' : 'הקוד שלי'}<small> 8 תווים לפחות</small><input id="devCode" autocomplete="off" spellcheck="false" autocapitalize="off" dir="auto"></label><p id="devMsg" role="alert"></p>
+  <div class="row"><button class="pri" type="submit">${on ? 'החלפת הקוד' : 'שמירה'}</button>${on ? '<button type="button" id="devSync">סנכרון עכשיו</button>' : ''}<button type="button" id="devX">סגירה</button><button type="button" class="sq" id="devOut">ניתוק המכשיר</button></div></form>`;
   const q = i => d.querySelector(i), msg = t => { q('#devMsg').textContent = t; };
   document.body.append(d); d.onclose = () => d.remove(); d.showModal();
-  q('#devShow').onclick = async () => { try { await navigator.clipboard.writeText(toCode(cfg)); msg('הקוד האישי הועתק. הדביקי אותו במכשיר השני, ואל תשלחי אותו לאף אחד.'); } catch { q('#devCode').value = toCode(cfg); q('#devCode').select(); msg('הקוד מופיע בשדה. העתיקי אותו למכשיר השני.'); } };
   q('#devX').onclick = () => d.close();
-  if (cfg.u) q('#devSync').onclick = () => { d.close(); sync(); };
+  if (on) q('#devSync').onclick = () => { d.close(); sync(); };
   q('#devForm').onsubmit = async e => {
-    e.preventDefault(); const old = cfg, typed = q('#devCode').value, link = linkCode(typed), raw = link ? toCode({ v: 1, u: link.u, t: link.t, k: old.k }) : typed, c = parseCode(raw);
-    if (c) { cfg = c; try { sys.packAt = 0; await loadPack(); } catch { cfg = old; return msg('הקוד לא מתאים לחומר. בדקי שהעתקת את הקוד החדש.'); } sys.code = raw.trim().replace(/^.*#k=/, ''); if (c.u !== old.u) sys.since = 0; await saveSys(); location.reload(); } else msg('הקוד לא תקין או לא מלא. העתיקי אותו שוב, מההתחלה ועד הסוף.');
+    e.preventDefault(); const go = q('[type=submit]'), code = tidy(q('#devCode').value); if (go.disabled) return; if (code.length < 8) return msg(WHY.short);
+    go.disabled = true; msg('שומר.');
+    try {
+      const j = await post({ action: 'setcode', code, k: cfg.k }), fresh = cfg.t !== j.t; cfg = { v: 1, k: cfg.k, t: j.t }; sys.code = toCode(cfg); if (fresh) sys.since = 0; await saveSys();
+      if (fresh) return location.reload(); // היומן והסנכרון מתחברים בפתיחה
+      msg('הקוד הוחלף. מכשירים שכבר מחוברים נשארים מחוברים.'); q('#devCode').value = '';
+    } catch (e) { msg(why(e)); }
+    go.disabled = false;
   };
   let sure = false;
   q('#devOut').onclick = async () => {
-    if (!sure) { sure = true; q('#devOut').textContent = 'כן, למחוק מהמכשיר'; return msg(cfg.u && !wait ? 'הקוד והנתונים יימחקו מהמכשיר הזה. העותק המסונכרן נשאר.' : 'הקוד, הסימונים והשינויים בלו"ז יימחקו מהמכשיר הזה, ואין להם עותק אחר.'); }
+    if (!sure) { sure = true; q('#devOut').textContent = 'כן, למחוק מהמכשיר'; return msg(on && !wait ? 'הנתונים יימחקו מהמכשיר הזה. העותק המסונכרן נשאר.' : 'הסימונים והשינויים בלו"ז יימחקו מהמכשיר הזה, ואין להם עותק אחר.'); }
     await tx('docs', 'readwrite', s => { s.clear(); }); await tx('sys', 'readwrite', s => { s.clear(); }); location.reload();
   };
 }
 let ran = false;
-function run() { if (ran) return; ran = true; $('#nav').hidden = false; const s = document.createElement('script'); s.src = 'app.js'; document.body.append(s); $('#sync').onclick = device; status(); sync(); }
+function run() { if (ran) return; ran = true; $('#nav').hidden = false; const s = document.createElement('script'); s.src = 'app.js'; document.body.append(s); $('#sync').onclick = device; status(); sync(); if (!cfg.t && window.SERVER && navigator.onLine) device(); }
 (async () => {
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.error(e));
+  updates();
   try { await load(); } catch { $('#view').innerHTML = '<section class="band"><h1>הדפדפן לא מאפשר לשמור נתונים</h1><p>נסי לצאת ממצב גלישה בסתר.</p></section>'; return; }
   const link = location.hash.startsWith('#k=') ? location.hash : '';
   if (link) { history.replaceState(null, '', location.pathname); if (await accept(link)) return; return setup('הקישור לא תקין. אפשר להדביק את הקוד כאן.'); }
