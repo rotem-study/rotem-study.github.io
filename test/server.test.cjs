@@ -156,3 +156,13 @@ test('סריקה: אירוע חדש ביומן מזיז את הלימוד, וה�
   list.push({ i: 'w', t: 'חתונה', a: at(3, 8), z: at(3, 15) }); s.run('scan()');
   const day = live().filter(t => t.d === iso(3)); assert.ok(day.length); for (const t of day) assert.ok(t.start >= '15:30'); const ch = sync().find(c => c.p === 'meta/changes').v.items; assert.deepEqual(ch.map(x => x.k), ['new', 'plan']); assert.equal(list.length, 2);
 });
+
+test('כוונון: share, יום קצר לקורס אחרון, split, משקל נושא ותרגול ייעודי', () => {
+  const cs = [{ id: 'a', name: 'אלף', exam: '2027-01-26', load: 3 }, { id: 'b', name: 'בית', exam: '2027-02-08', load: 3 }], sum = (l, c, k) => l.filter(t => t.course === c && (!k || t.kind === k)).reduce((n, t) => n + t.mins, 0);
+  const base = E.build({ settings: {}, courses: cs }), day = E.build({ settings: {}, courses: [cs[0], { ...cs[1], day: 360 }] });
+  assert.equal(base.filter(t => t.d === '2027-02-01').reduce((n, t) => n + t.mins, 0), 480); assert.equal(day.filter(t => t.d === '2027-02-01').reduce((n, t) => n + t.mins, 0), 360); assert.equal(day.filter(t => t.d === '2027-01-20').reduce((n, t) => n + t.mins, 0), 480);
+  const three = [...cs, { id: 'c', name: 'גימל', exam: '2027-02-10', load: 3 }], x = E.build({ settings: {}, courses: three }), y = E.build({ settings: {}, courses: three.map(c => c.id === 'c' ? { ...c, share: 4 } : c) }); assert.ok(sum(y, 'c') > sum(x, 'c'));
+  const sp = E.build({ settings: {}, courses: [cs[0], { ...cs[1], split: [.4, .8] }] }); assert.ok(sum(sp, 'b', 'practice') > sum(base, 'b', 'practice')); assert.equal(sum(sp, 'b'), sum(base, 'b'));
+  const topics = [{ id: 'x', w: 1 }, { id: 'y', w: 9 }, { id: 'z', w: 5, drill: 180 }], out = E.assign(base, { ...cs[1], topics }), n = id => base.filter(t => t.kind === 'practice' && out[t.id]?.topics.includes(id)).length;
+  assert.ok(n('y') > n('x')); assert.ok(base.some(t => t.kind === 'practice' && out[t.id]?.topics.join() === 'z'));
+});

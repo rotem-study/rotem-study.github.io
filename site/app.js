@@ -434,9 +434,10 @@ $('#dlg').addEventListener('submit', ev => {
     UI.week = weekStart(v.d); toast('נשמר.', () => put('tasks', id, old || null));
   } else if (o.type === 'course') {
     const old = D.courses[o.id], id = o.id || 'c-' + uid();
-    const topics = v.topics.split('\n').map(l => l.split('|').map(x => x.trim())).filter(l => l[0]).map(([name, s, h], i) => { const e = (old?.topics || []).find(t => t.name === name); const lim = x => Math.min(5, Math.max(1, +x || 3)); return { ...(e || {}), id: e?.id || 't-' + uid() + i, name, size: lim(s), hard: lim(h) }; });
+    const topics = v.topics.split('\n').map(l => l.split('|').map(x => x.trim())).filter(l => l[0]).map(([name, s, h], i) => { const e = (old?.topics || []).find(t => t.name === name); const lim = x => Math.min(5, Math.max(1, +x || 3)); const x = { ...(e || {}), id: e?.id || 't-' + uid() + i, name, size: lim(s), hard: lim(h) }; if (e && (e.size !== x.size || e.hard !== x.hard)) delete x.w; return x; });
+    const base = { ...(old || {}) }; if (old && old.load !== +v.load) delete base.share; // מה ששונה ביד גובר על הכוונון
     const used = Object.values(D.courses).map(c => c.color), free = COLORS.findIndex((_, i) => !used.includes(i));
-    put('courses', id, { ...(old || { id, color: Math.max(0, free) }), name: v.name.trim(), exam: v.exam || null, time: v.time || null, end: old?.time === v.time ? old?.end || null : null, format: v.format, load: +v.load, topics, term: v.term, grade: v.grade === '' ? null : +v.grade, credits: v.credits === '' ? null : +v.credits });
+    put('courses', id, { ...(old ? base : { id, color: Math.max(0, free) }), name: v.name.trim(), exam: v.exam || null, time: v.time || null, end: old?.time === v.time ? old?.end || null : null, format: v.format, load: +v.load, topics, term: v.term, grade: v.grade === '' ? null : +v.grade, credits: v.credits === '' ? null : +v.credits });
     toast('נשמר. כדי שהלו"ז יתעדכן, בחרי "בנייה מחדש" בלשונית הלו"ז.');
   } else if (o.type === 'term') {
     useTerm(v.term);

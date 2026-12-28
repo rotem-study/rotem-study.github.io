@@ -42,12 +42,14 @@
     return out.sort((x, y) => x.start < y.start ? -1 : 1);
   }
 
-  const topicWeight = t => (t.size || 3) * (t.hard || 3);
+  // כוונון שלא מופיע בטפסים. בקורס: share = משקל מדויק במקום load, day = דקות ביום כשזה הקורס היחיד שנשאר, split = איפה נגמר הלימוד ואיפה התרגול.
+  // בנושא: w = משקל מדויק במקום גודל כפול קושי, drill = דקות תרגול שמוקדשות רק לו
+  const weight = c => c.share || c.load || 3, topicWeight = t => t.w || (t.size || 3) * (t.hard || 3);
 
-  function kindAt(i, n) {
+  function kindAt(i, n, [learn, practice] = [.55, .82]) {
     if (n > 2 && i === n - 1) return 'final';
     const p = (i + .5) / n;
-    return p < .55 ? 'learn' : p < .82 ? 'practice' : 'mock';
+    return p < learn ? 'learn' : p < practice ? 'practice' : 'mock';
   }
 
   // credit: דקות שכבר נלמדו בכל קורס, כדי שבנייה באמצע התקופה תשמור על החלוקה
@@ -67,6 +69,7 @@
       }
       const wk = toDate(d).getDay();
       let cap = d >= S.examFrom ? S.full : wk >= 5 ? S.we : S.wd;
+      const ahead = cs.filter(c => c.exam > d); if (ahead.length === 1 && ahead[0].day) cap = Math.min(cap, ahead[0].day);
       cap -= keep.filter(k => k.d === d).reduce((a, k) => a + k.mins, 0);
       blocks.push(...dayBlocks(d, cap, all, S));
     }
@@ -75,7 +78,7 @@
     const capBy = cs.map(c => before(c.exam)), goal = cs.map(() => 0);
     // חלוקה הוגנת: מוסיפים חצי שעה בכל פעם לקורס שקיבל הכי מעט ביחס לעומס שלו, כל עוד זה אפשרי עד המבחן
     for (;;) {
-      const order = cs.map((c, i) => i).sort((a, b) => (goal[a] + (credit[cs[a].id] || 0)) / (cs[a].load || 3) - (goal[b] + (credit[cs[b].id] || 0)) / (cs[b].load || 3));
+      const order = cs.map((c, i) => i).sort((a, b) => (goal[a] + (credit[cs[a].id] || 0)) / weight(cs[a]) - (goal[b] + (credit[cs[b].id] || 0)) / weight(cs[b]));
       const pick = order.find(i => { let sum = 0; return cs.every((c, j) => { sum += goal[j] + (j === i ? 30 : 0); return sum <= capBy[j]; }); });
       if (pick === undefined) break;
       goal[pick] += 30;
@@ -93,7 +96,7 @@
     }
     for (const c of cs) {
       const mine = open.filter(b => b.course === c.id), n = mine.length;
-      mine.forEach((b, i) => { b.kind = kindAt(i, n); });
+      mine.forEach((b, i) => { b.kind = kindAt(i, n, c.split); });
     }
     return blocks.sort((a, b) => a.d + a.start < b.d + b.start ? -1 : 1)
       .map(b => ({ id: `a-${b.d}-${b.start.replace(':', '')}`, d: b.d, start: b.start, mins: b.mins, course: b.course, kind: b.kind, topics: [], part: null, title: '', note: '', done: false, auto: true }));
@@ -134,8 +137,15 @@
       for (const t of ts) { const a = acc, z = acc += topicWeight(t), o = Math.min(z, p1) - Math.max(a, p0); if (o > 0) hit.push([t.id, o, o / topicWeight(t)]); }
       const keep = hit.filter(h => h[1] > total / mm * 14 || h[2] > .5); out[b.id] = { topics: (keep.length ? keep : hit).map(h => h[0]) };
     }
-    const half = Math.ceil(ts.length / 2), per = Math.max(2, Math.ceil(ts.length / Math.max(1, practice.length)));
-    practice.forEach((b, i) => { const set = new Set(); for (let k = 0; k < per; k++) { const n = i * per + k; set.add(ts[(Math.floor(n / 2) + (n % 2 ? half : 0)) % ts.length].id); } out[b.id] = { topics: [...set] }; });
+    // נושא עם drill מקבל משימות תרגול משלו, מפוזרות על פני התקופה
+    for (const t of ts.filter(t => t.drill)) {
+      const n = Math.min(practice.length - 1, Math.round(t.drill / (practice.reduce((a, b) => a + b.mins, 0) / practice.length || 1)));
+      for (let k = n - 1; k >= 0; k--) out[practice.splice(Math.floor((k + .5) * practice.length / n), 1)[0].id] = { topics: [t.id] };
+    }
+    const half = Math.ceil(ts.length / 2), per = Math.max(2, Math.ceil(ts.length / Math.max(1, practice.length))), turn = ts.map(() => 0), exact = ts.some(t => t.w);
+    // עם משקלים מדויקים, כל נושא חוזר לפי משקלו ובמרווחים שווים. בלעדיהם כולם שווים, חצי ראשון מול חצי שני
+    const heavy = () => { let j = 0; ts.forEach((t, i) => { turn[i] += topicWeight(t); if (turn[i] > turn[j]) j = i; }); turn[j] -= total; return ts[j].id; };
+    practice.forEach((b, i) => { const set = new Set(); for (let k = 0; k < per; k++) { const n = i * per + k; set.add(exact ? heavy() : ts[(Math.floor(n / 2) + (n % 2 ? half : 0)) % ts.length].id); } out[b.id] = { topics: [...set] }; });
     return out;
   }
 
