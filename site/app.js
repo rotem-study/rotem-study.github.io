@@ -1,11 +1,11 @@
 {
 const E = window.Engine, $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-// ערכת צבעים בסדר קבוע, נבדקה גם לעיוורון צבעים, לרקע בהיר ולרקע כהה
-const COLORS = [['#257de0', '#338ced'], ['#f47230', '#e76624'], ['#00b894', '#00a888'], ['#f2a600', '#d28e05'], ['#ee7fac', '#e24d8b'], ['#008a17', '#0aac23'], ['#6a4ce2', '#9887ef'], ['#ec4647', '#eb6263']].map(([l, d]) => `light-dark(${l},${d})`);
+// צבעי פסטל בסדר קבוע, לרקע בהיר ולרקע כהה. הם רכים ולכן תמיד מופיע לידם גם שם הקורס
+const COLORS = [['#7da7e6', '#84abe6'], ['#f0a878', '#e0a07a'], ['#6cc2ab', '#6dbba6'], ['#e3bb4e', '#d6b457'], ['#e594b9', '#d98fb2'], ['#8dc078', '#8bb97a'], ['#a48fe0', '#ab9ae0'], ['#e88a84', '#dc8a85']].map(([l, d]) => `light-dark(${l},${d})`);
 const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
-const TYPES = { mc: 'אמריקאית', tf: 'נכון / לא נכון', card: 'כרטיסייה' };
+const TYPES = { mc: 'אמריקאית', tf: 'נכון / לא נכון', card: 'שאלה פתוחה' };
 const MARK = { knew: ['ידעתי', 'k'], weak: ['לחיזוק', 'w'], failed: ['לא הצלחתי', 'f'] };
 const CAL_ID = ''; // היומן מוגדר בצד השרת, לא בקוד הפתוח
 const CAL_SERVER = 'Google Calendar';
@@ -55,7 +55,12 @@ const color = id => COLORS[(D.courses[id]?.color ?? 6) % COLORS.length];
 const allTasks = () => Object.values(D.tasks).sort((a, b) => (a.d + (a.start || '99')).localeCompare(b.d + (b.start || '99')));
 const taskList = () => allTasks().filter(t => !D.courses[t.course] || active(D.courses[t.course]));
 const questions = cid => Object.values(D.content).filter(c => c.course === cid).flatMap(c => c.items || []);
-const markOf = (cid, qid) => D.marks[cid]?.m?.[qid];
+const markOf = (cid, qid) => { const m = D.marks[cid]?.m?.[qid]; return m?.s ? m : undefined; }; // סימון שאופס נשמר ריק, כדי שהאיפוס יסתנכרן
+/* מבנה המבחן של כל קורס קובע באילו סוגי שאלות מתרגלים. שאלה פתוחה = פותרים על דף ומשווים לפתרון */
+const formatOf = cid => D.content.formats?.formats?.[cid], TYPE_OF = { mc: 'mc', tf: 'tf', open: 'card' };
+const partsOf = cid => (formatOf(cid)?.parts || []).map(p => ({ t: TYPE_OF[p.type], n: p.choose || p.count, type: p.type }));
+const inExam = cid => { const l = partsOf(cid).map(p => p.t), qs = questions(cid); return l.length && qs.some(q => l.includes(q.type)) ? q => l.includes(q.type) : () => true; };
+const examQs = cid => questions(cid).filter(inExam(cid));
 const events = () => [...(D.meta.calendar?.events || []), ...Object.values(D.limits)];
 const topicName = (cid, tid) => (D.courses[cid]?.topics || []).find(t => t.id === tid)?.name || '';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -143,7 +148,7 @@ function viewToday() {
   ${weeks(ex, ts, T, S)}</div>`;
 }
 function examCard(c, ts, T) {
-  const l = ts.filter(t => t.course === c.id), qs = questions(c.id), z = sum(doneOf(l)), a = sum(l), n = E.diff(T, c.exam), knew = qs.filter(q => markOf(c.id, q.id)?.s === 'knew').length;
+  const l = ts.filter(t => t.course === c.id), qs = examQs(c.id), z = sum(doneOf(l)), a = sum(l), n = E.diff(T, c.exam), knew = qs.filter(q => markOf(c.id, q.id)?.s === 'knew').length;
   return `<details class="card period" id="pr-${esc(c.id)}" style="--c:${color(c.id)}"><summary><b>${esc(c.name)}</b><span class="dim">${heDate(c.exam, false)}${c.time ? `, ${esc(c.time)}` : ''}</span><strong>${n < 0 ? 'עבר' : left(n)}</strong>
   <span class="meter" role="img" aria-label="${hrs(z)} מתוך ${hrs(a)} שעות"><i style="width:${a ? z / a * 100 : 0}%"></i></span><small>${hrs(z)} מתוך ${hrs(a)} שעות${qs.length ? `, ידעת ${knew} מתוך ${qs.length} שאלות` : ', עוד אין שאלות'}</small></summary>
   <p class="row">${qs.length ? `<button class="pri" data-act="ten" data-id="${esc(c.id)}">${prefs().round} שאלות עכשיו</button>` : ''}<button data-act="only" data-id="${esc(c.id)}">הלו"ז של הקורס</button></p></details>`;
@@ -177,22 +182,59 @@ function viewPlan() {
 /* ---------- תרגול ---------- */
 function pool(P) {
   return allCourses().filter(c => P.course ? c.id === P.course : active(c) && !c.sample || c.sample && P.status === 'fix').flatMap(c => questions(c.id).map(q => ({ c: c.id, q })))
-    .filter(({ c, q }) => (!P.type || q.type === P.type) && (!P.topic || q.topic === P.topic) && (!P.status || (P.status === 'fix' ? ['weak', 'failed'].includes(markOf(c, q.id)?.s) : P.status === 'new' ? !markOf(c, q.id) : markOf(c, q.id)?.s === P.status)));
+    .filter(({ c, q }) => (P.type ? q.type === P.type : P.status === 'fix' || P.status === 'failed' || P.status === 'weak' || inExam(c)(q)) && (P.topic === undefined || P.topic === '' ? true : P.topic === '-' ? !topicName(c, q.topic) : q.topic === P.topic) && (!P.status || (P.status === 'fix' ? ['weak', 'failed'].includes(markOf(c, q.id)?.s) : P.status === 'new' ? !markOf(c, q.id) : markOf(c, q.id)?.s === P.status)));
 }
 const find = r => questions(r.c).find(q => q.id === r.id);
+const shuffle = l => { for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
+// סבב באותו יחס בין סוגי השאלות כמו במבחן. אם חסר סוג, משלימים מהשאר
+function mix(l, parts, n) {
+  const all = parts.reduce((a, p) => a + p.n, 0), out = []; if (!all) return l.slice(0, n);
+  for (const t of new Set(parts.map(p => p.t))) out.push(...l.filter(x => x.t === t).slice(0, Math.max(1, Math.round(n * parts.filter(p => p.t === t).reduce((a, p) => a + p.n, 0) / all))));
+  return shuffle(out.concat(l.filter(x => !out.includes(x))).slice(0, n));
+}
+/* מבחן שלם לפי המבנה: כל השאלות ברצף, בלי תשובות עד הסוף. רק לקורסים שכל המבחן שלהם סגור */
+const canMock = cid => { const p = partsOf(cid), qs = questions(cid); return p.length > 0 && p.every(x => x.t !== 'card' && qs.filter(q => q.type === x.t).length >= x.n); };
+function startMock(cid) {
+  const q = partsOf(cid).flatMap(p => shuffle(questions(cid).filter(q => q.type === p.t)).slice(0, p.n)).map(q => ({ c: cid, id: q.id })), m = formatOf(cid).minutes;
+  UI.R = { q, i: 0, total: q.length, mock: cid, picks: {}, log: {}, open: false, pick: null, until: m ? Date.now() + m * 60000 : 0 }; go('practice');
+}
+const clock = R => { const m = Math.ceil((R.until - Date.now()) / 60000); return m > 0 ? `נשארו ${dur(m)}` : 'הזמן נגמר, אפשר לסיים'; };
+setInterval(() => { const el = $('#clock'); if (el && UI.R?.until) el.textContent = clock(UI.R); }, 15000);
+function endMock(R) { // הסימונים נשמרים כמו בתרגול רגיל. שאלה שלא נענתה נחשבת לא הצלחתי
+  const m = D.marks[R.mock] || { m: {} }, now = Date.now(), add = {}; R.bad = [];
+  for (const x of R.q) { const q = find(x); if (!q) continue; const p = R.picks[x.id], ok = p !== undefined && p === rightOf(q); R.log[x.c + x.id] = ok ? 'knew' : 'failed'; if (!ok) R.bad.push(x); add[x.id] = { s: ok ? 'knew' : 'failed', t: now, n: (m.m[x.id]?.n || 0) + 1 }; }
+  put('marks', R.mock, { ...m, m: { ...m.m, ...add } }); R.i = R.q.length; render(); scrollTo(0, 0);
+}
+const rightOf = q => q.type === 'tf' ? (q.answer ? 0 : 1) : q.answer, optsOf = q => q.type === 'tf' ? ['נכון', 'לא נכון'] : q.options || [];
+/* המאגר של מה שסומן: לפי קורס ונושא, עם איפוס */
+const POOL = { fix: 'הכול', failed: 'לא הצלחתי', weak: 'לחיזוק' }, poolHas = (s, m) => m && (s === 'fix' ? m.s !== 'knew' : m.s === s);
+function viewPool() {
+  const s = UI.pool, count = k => courseList().concat(allCourses().filter(c => c.sample && !active(c))).reduce((a, c) => a + questions(c.id).filter(q => poolHas(k, markOf(c.id, q.id))).length, 0);
+  const body = courseList().map(c => {
+    const l = questions(c.id).filter(q => poolHas(s, markOf(c.id, q.id))); if (!l.length) return '';
+    const groups = [...(c.topics || []), { id: '', name: 'בלי נושא' }].map(t => [t, l.filter(q => t.id ? q.topic === t.id : !topicName(c.id, q.topic))]).filter(([, x]) => x.length);
+    return `<section class="card stack"><div class="row sp"><h2>${dot(c.id)} ${esc(c.name)}</h2><div class="row"><button class="pri" data-act="poolGo" data-id="${esc(c.id)}">לתרגל ${l.length === 1 ? 'שאלה אחת' : `את כל ה-${l.length}`}</button><button data-act="poolReset" data-id="${esc(c.id)}">איפוס הקורס</button></div></div>
+    <ul class="pool">${groups.map(([t, x]) => `<li><div class="row"><span><b>${esc(t.name)}</b> <small>${x.length === 1 ? 'שאלה אחת' : x.length + ' שאלות'}</small></span><button data-act="poolGo" data-id="${esc(c.id)}" data-t="${esc(t.id)}">לתרגל</button><button data-act="poolReset" data-id="${esc(c.id)}" data-t="${esc(t.id)}">איפוס</button></div>
+    <details id="pq-${esc(c.id)}-${esc(t.id)}"><summary>השאלות עצמן</summary>${x.map(q => { const k = markOf(c.id, q.id).s; return `<button data-act="poolOne" data-id="${esc(c.id)}" data-q="${esc(q.id)}"><span class="tag ${MARK[k][1]}">${MARK[k][0]}</span><span>${Mth.html(String(q.q).split('\n')[0])}</span></button>`; }).join('')}</details></li>`).join('')}</ul></section>`;
+  }).join('');
+  return `<section class="hero band stack"><div class="row sp"><h1>מה שסימנתי לחזק</h1><button data-act="poolX">חזרה לתרגול</button></div><div class="seg" role="group" aria-label="איזה מאגר">${Object.entries(POOL).map(([k, t]) => `<button data-act="pool" data-k="${k}" aria-pressed="${k === s}">${t} (${count(k)})</button>`).join('')}</div>
+  <p>איפוס מוחק את הסימון, והשאלות חוזרות להיות כאלה שעוד לא סימנת, גם בלשונית הקורסים.</p></section><section class="band stack">${body || '<p class="card">אין כאן שאלות כרגע.</p>'}</section>`;
+}
 function startRound(P) {
-  const l = pool(P).map(x => ({ c: x.c, id: x.q.id })); for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
+  const l = shuffle(pool(P).map(x => ({ c: x.c, id: x.q.id, t: x.q.type })));
   if (!l.length) return toast('אין שאלות שמתאימות לבחירה הזו.');
-  const q = l.slice(0, +P.n || l.length); UI.R = { q, i: 0, total: q.length, pick: null, open: false, log: {} }; go('practice');
+  const q = P.course && !P.type && +P.n ? mix(l, partsOf(P.course), +P.n) : l.slice(0, +P.n || l.length); UI.R = { q, i: 0, total: q.length, pick: null, open: false, log: {} }; go('practice');
 }
 const sampleTag = cid => D.courses[cid]?.sample ? '<span class="sample">תוכן לדוגמה, לא מהקורסים שלך</span>' : '';
 function viewPractice() {
-  const R = UI.R; if (R) return R.i >= R.q.length ? viewEnd(R) : viewQ(R);
-  const P = UI.P, cs = allCourses().filter(c => !c.sample && questions(c.id).length), now = cs.filter(c => active(c) && !c.sample), weak = pool({ status: 'fix' }).length, n = pool(P).length, ts = P.course ? D.courses[P.course]?.topics || [] : [];
+  const R = UI.R; if (R) return R.i >= R.q.length ? viewEnd(R) : R.mock ? viewMock(R) : viewQ(R); if (UI.pool) return viewPool();
+  const P = UI.P, cs = allCourses().filter(c => !c.sample && questions(c.id).length), now = cs.filter(c => active(c) && !c.sample), failed = pool({ status: 'failed' }).length, weak = pool({ status: 'weak' }).length, mocks = now.filter(c => canMock(c.id)), n = pool(P).length, ts = P.course ? D.courses[P.course]?.topics || [] : [];
   const sel = (id, label, opts) => `<label>${label}<select id="p-${id}" data-ch="P" data-k="${id}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(P[id]) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
   return `<section class="hero band"><h1>מה מתרגלים?</h1><p>לחיצה מתחילה סבב של ${prefs().round} שאלות.</p></section>
-  <section class="band stack">${cs.length ? `<div class="go">${weak ? `<button data-act="fix"><b>מה שסימנתי לחזק</b><small>${weak === 1 ? 'שאלה אחת' : weak + ' שאלות'}</small></button>` : ''}${now.map(c => `<button data-act="ten" data-id="${esc(c.id)}"><b>${dot(c.id)}${esc(c.name)}</b><small>${questions(c.id).filter(q => markOf(c.id, q.id)?.s === 'knew').length} מתוך ${questions(c.id).length} כבר ידעתי</small></button>`).join('')}${courseList().filter(c => !c.sample && !questions(c.id).length).map(c => `<div class="none"><b>${dot(c.id)}${esc(c.name)}</b><small>עוד אין שאלות</small></div>`).join('')}${now.length > 1 ? '<button data-act="quick"><b>מעורבב</b><small>מכל הקורסים</small></button>' : ''}</div>
-  <details id="pMore" class="more"><summary>בחירה מדויקת: נושא, סוג וכמות</summary><div class="pick">${sel('course', 'קורס', [['', 'כל הקורסים'], ...cs.map(c => [c.id, c.name + (active(c) ? '' : ` (${termName(termOf(c))})`)])])}${ts.length ? sel('topic', 'נושא', [['', 'כל הנושאים'], ...ts.map(t => [t.id, t.name])]) : ''}${sel('type', 'סוג שאלה', [['', 'הכול מעורבב'], ...Object.entries(TYPES)])}${sel('status', 'אילו שאלות', [['', 'כולן'], ['new', 'שעוד לא סימנתי'], ['fix', 'לחיזוק ולא הצלחתי'], ['failed', 'רק לא הצלחתי'], ['knew', 'שכבר ידעתי']])}${sel('n', 'כמה', [[5, '5'], [10, '10'], [20, '20'], [0, 'הכול']])}</div>
+  <section class="band stack">${cs.length ? `<div class="go">${now.map(c => `<button data-act="ten" data-id="${esc(c.id)}"><b>${dot(c.id)}${esc(c.name)}</b><small>${knewText(c.id)}<br>${esc(formatLine(c.id))}</small></button>`).join('')}${courseList().filter(c => !c.sample && !questions(c.id).length).map(c => `<div class="none"><b>${dot(c.id)}${esc(c.name)}</b><small>עוד אין שאלות</small></div>`).join('')}${now.length > 1 ? '<button data-act="quick"><b>מעורבב</b><small>מכל הקורסים</small></button>' : ''}</div>
+  <div><h2>מה שסימנתי</h2><div class="go" style="margin-top:12px">${[['failed', 'לא הצלחתי', failed], ['weak', 'לחיזוק', weak]].map(([k, t, x]) => `<button data-act="pool" data-k="${k}"><b><span class="tag ${MARK[k][1]}">${t}</span></b><small>${x === 1 ? 'שאלה אחת' : x ? x + ' שאלות' : 'אין שאלות כרגע'}</small></button>`).join('')}</div></div>
+  ${mocks.length ? `<div><h2>מבחן שלם</h2><p class="dim">כמו במבחן עצמו: כל השאלות ברצף, והתשובות רק בסוף.</p><div class="go" style="margin-top:12px">${mocks.map(c => { const n = partsOf(c.id).reduce((a, p) => a + p.n, 0), f = formatOf(c.id); return `<button data-act="mock" data-id="${esc(c.id)}"><b>${dot(c.id)}${esc(c.name)}</b><small>${f.status === 'assumed' ? 'בערך ' : ''}${n} שאלות${f.minutes ? `, ${dur(f.minutes)}` : ''}</small></button>`; }).join('')}</div></div>` : ''}
+  <details id="pMore" class="more"><summary>בחירה מדויקת: נושא, סוג וכמות</summary><div class="pick">${sel('course', 'קורס', [['', 'כל הקורסים'], ...cs.map(c => [c.id, c.name + (active(c) ? '' : ` (${termName(termOf(c))})`)])])}${ts.length ? sel('topic', 'נושא', [['', 'כל הנושאים'], ...ts.map(t => [t.id, t.name])]) : ''}${sel('type', 'סוג שאלה', [['', 'כמו במבחן'], ...Object.entries(TYPES).filter(([t]) => cs.some(c => (!P.course || c.id === P.course) && questions(c.id).some(q => q.type === t)))])}${sel('status', 'אילו שאלות', [['', 'כולן'], ['new', 'שעוד לא סימנתי'], ['fix', 'לחיזוק ולא הצלחתי'], ['failed', 'רק לא הצלחתי'], ['weak', 'רק לחיזוק'], ['knew', 'שכבר ידעתי']])}${sel('n', 'כמה', [[5, '5'], [10, '10'], [20, '20'], [0, 'הכול']])}</div>
   <div class="row"><button class="pri" data-act="start" ${n ? '' : 'disabled'}>התחלה</button><span>${n === 1 ? 'שאלה אחת מתאימה' : n + ' שאלות מתאימות'}</span></div></details>${cs.every(c => c.sample) ? '<p class="sample">השאלות כרגע הן לדוגמה, על שיטות למידה. שאלות מהקורסים שלך ייכנסו אחרי שיגיעו החומרים.</p>' : ''}` : '<p>אין עדיין שאלות. הן ייכנסו לכאן קורס אחרי קורס.</p>'}</section>`;
 }
 // טקסט של כמה שורות (תרגיל חישוב): רשימת נתונים, ושורות של "סעיף: סכום" כמו בדוח
@@ -201,19 +243,37 @@ const qHTML = s => { const l = String(s).split('\n').filter(x => x.trim()); retu
 const aHTML = s => { const l = String(s).split('\n').filter(x => x.trim()); return l.length < 3 ? `<p class="big" style="font-size:21px">${Mth.html(s)}</p>` : lineList(l); };
 function viewQ(R) {
   const r = R.q[R.i], q = find(r); if (!q) { R.i++; return viewPractice(); }
-  const opts = q.type === 'tf' ? ['נכון', 'לא נכון'] : q.options || [], right = q.type === 'tf' ? (q.answer ? 0 : 1) : q.answer, prev = markOf(r.c, q.id)?.s;
+  const opts = optsOf(q), right = rightOf(q), prev = markOf(r.c, q.id)?.s;
   const s = q.src || {};
   return `<section class="card q"><div class="row sp"><span><b>${esc(D.courses[r.c]?.name)}</b><br><small>${esc(TYPES[q.type])}${topicName(r.c, q.topic) ? ', ' + esc(topicName(r.c, q.topic)) : ''}</small></span><span>${R.i + 1} מתוך ${R.q.length}</span></div>
-  <div class="bar" style="margin-top:12px;height:8px" aria-hidden="true"><i style="width:${R.i / R.q.length * 100}%;background:var(--btn)"></i></div>
+  <div class="bar" style="margin-top:12px;height:8px" aria-hidden="true"><i style="width:${R.i / R.q.length * 100}%;background:var(--fill)"></i></div>
   <p class="row" style="margin-top:14px">${sampleTag(r.c)}${prev ? `<span class="tag ${MARK[prev][1]}">בפעם הקודמת: ${MARK[prev][0]}</span>` : ''}</p>
   ${qHTML(q.q)}
-  ${q.type === 'card' ? (R.open ? '' : '<button class="pri" data-act="open">הצגת התשובה</button>') : `<div class="opts">${opts.map((o, i) => `<button data-act="pick" data-i="${i}" ${R.open ? 'disabled' : ''} class="${R.open ? (i === right ? 'good' : i === R.pick ? 'wrong' : '') : ''}">${Mth.html(o)}</button>`).join('')}</div>`}
+  ${q.type === 'card' ? (R.open ? '' : `<p class="dim" style="margin-bottom:14px">${partsOf(r.c).some(p => p.t === 'card') ? 'כמו במבחן: פתרי על דף, ואז השווי לפתרון.' : 'עני בעל פה או על דף, ואז השווי לתשובה.'}</p><button class="pri" data-act="open">הצגת התשובה</button>`) : `<div class="opts">${opts.map((o, i) => `<button data-act="pick" data-i="${i}" ${R.open ? 'disabled' : ''} class="${R.open ? (i === right ? 'good' : i === R.pick ? 'wrong' : '') : ''}">${Mth.html(o)}</button>`).join('')}</div>`}
   ${R.open ? `<div class="ans stack" id="ans" tabindex="-1">${q.type === 'card' ? aHTML(q.answer) : `<h3>${R.pick === right ? 'תשובה נכונה' : R.pick === null ? 'התשובה: ' + Mth.html(opts[right]) : 'לא נכון. התשובה: ' + Mth.html(opts[right])}</h3>`}${q.why ? `<p>${Mth.html(q.why)}</p>` : ''}
-  <p class="src"><b>סימוכין:</b> <bdi>${esc(s.doc)}</bdi>${s.page ? `, עמ׳ <bdi dir="ltr">${esc(s.page)}</bdi>` : ''}${s.note ? `. ${esc(s.note)}` : ''}${/^https:\/\//.test(s.url || '') ? ` <a href="${esc(s.url)}" target="_blank" rel="noopener">למקור</a>` : ''}</p></div>
+  <p class="src"><b>סימוכין:</b> <bdi>${esc(s.doc)}</bdi>${s.page ? `, עמ׳ <bdi dir="ltr">${esc(s.page)}</bdi>` : ''}${s.note ? `. ${esc(s.note)}` : ''}</p>${srcHTML(s)}</div>
   <div class="marks" role="group" aria-label="איך היה?">${Object.entries(MARK).map(([k, [t, c]]) => `<button class="${c}" data-act="mark" data-k="${k}">${t}</button>`).join('')}</div>` : `<div class="row" style="margin-top:18px"><button data-act="skip">לא יודעת, הלאה</button></div>`}
   <p style="margin-top:20px"><button class="sq" data-act="end">סיום הסבב</button></p></section>`;
 }
+// העמוד מהמסמך עצמו, ליד התשובה. לחיצה פותחת את המסמך באותו עמוד, בתוך האפליקציה
+const srcHTML = s => { const f = s.f && libFiles().find(x => x.id === s.f); return f ? `<button class="shot" data-act="src" data-id="${esc(f.id)}" data-p="${+s.p || 1}" data-box="${esc((s.box || []).join(','))}" aria-label="פתיחת ${esc(f.t)} בעמוד ${+s.p || 1}"><span>מציג את העמוד מהמסמך.</span></button><p class="row"><button data-act="src" data-id="${esc(f.id)}" data-p="${+s.p || 1}">פתיחת המסמך בעמוד הזה</button></p>` : s.doc ? '<p><small>המסמך הזה עוד לא בספרייה של האפליקציה, ולכן אין כאן צילום.</small></p>' : ''; };
+function viewMock(R) {
+  const r = R.q[R.i], q = find(r); if (!q) { R.i++; return viewPractice(); } const p = R.picks[r.id], n = Object.keys(R.picks).length;
+  return `<section class="card q"><div class="row sp"><span><b>מבחן: ${esc(D.courses[r.c]?.name)}</b><br><small>${esc(TYPES[q.type])}</small></span><span>${R.i + 1} מתוך ${R.q.length}${R.until ? `<br><small class="time" id="clock">${clock(R)}</small>` : ''}</span></div>
+  <div class="bar" style="margin-top:12px;height:8px" aria-hidden="true"><i style="width:${n / R.q.length * 100}%;background:var(--fill)"></i></div><div style="height:14px"></div>${qHTML(q.q)}
+  <div class="opts">${optsOf(q).map((o, i) => `<button data-act="mockPick" data-i="${i}" aria-pressed="${p === i}" ${p === i ? 'class="chosen"' : ''}>${Mth.html(o)}</button>`).join('')}</div>
+  <div class="row sp" style="margin-top:18px"><button data-act="mockGo" data-n="-1" ${R.i ? '' : 'disabled'}>הקודמת</button>${R.i < R.q.length - 1 ? '<button class="pri" data-act="mockGo" data-n="1">הבאה</button>' : '<button class="pri" data-act="mockEnd">סיום ובדיקה</button>'}</div>
+  <p style="margin-top:20px"><button class="sq" data-act="mockEnd">לסיים עכשיו</button><button class="sq" data-act="again">יציאה בלי בדיקה</button></p></section>`;
+}
+function viewMockEnd(R) {
+  const k = R.q.length - R.bad.length, f = formatOf(R.mock);
+  const pts = (f?.parts || []).every(p => p.points) ? (f.parts.reduce((a, p) => a + p.points * R.q.filter(x => find(x)?.type === TYPE_OF[p.type] && R.log[x.c + x.id] === 'knew').length, 0) / f.parts.reduce((a, p) => a + p.points * p.count, 0) * 100) : null;
+  return `<section class="hero band stack"><h1>${k} נכונות מתוך ${R.q.length}${pts != null ? `, ציון ${Math.round(pts)}` : ''}</h1><p>${R.bad.length ? 'השאלות שלא הצלחת נשמרו במאגר "לא הצלחתי". כדאי לעבור עליהן עכשיו, עם ההסבר והמקור.' : 'כל התשובות נכונות.'}</p><div class="row">${R.bad.length ? '<button class="pri" data-act="mockFix">לעבור על הטעויות</button>' : ''}<button data-act="again">חזרה לתרגול</button></div></section>`;
+}
+const knewText = cid => { const l = examQs(cid); return `${l.filter(q => markOf(cid, q.id)?.s === 'knew').length} מתוך ${l.length} כבר ידעתי`; };
+const formatLine = cid => { const t = [...new Set(partsOf(cid).map(p => p.t))]; return t.length ? ({ mc: 'אמריקאיות', tf: 'נכון / לא נכון', card: 'פתוחות' }[t[0]] + (t[1] ? ` ו${{ mc: 'אמריקאיות', tf: 'נכון / לא נכון', card: 'פתוחות' }[t[1]]}` : '')) + (({ assumed: ', המבנה עוד לא פורסם', sample: ', לפי הבחינה לדוגמה' })[formatOf(cid).status] || ', כמו במבחן') : 'מבנה המבחן עוד לא ידוע'; };
 function viewEnd(R) {
+  if (R.mock) return viewMockEnd(R);
   const v = Object.values(R.log), n = k => v.filter(x => x === k).length;
   return `<section class="hero band stack"><h1>${v.length ? (n('knew') === v.length ? 'ידעת את כל השאלות בסבב' : `ידעת ${n('knew')} מתוך ${v.length}`) : 'הסבב הסתיים'}</h1><p>${n('failed') || n('weak') ? `${n('weak')} לחיזוק ו-${n('failed')} שלא הצלחת. הן נשמרו ומחכות לך.` : 'הסימונים נשמרו.'}</p><div class="row">${n('failed') + n('weak') ? '<button class="pri" data-act="fix">לתרגל את החלשות</button>' : ''}<button data-act="again">סבב חדש</button></div></section>`;
 }
@@ -227,11 +287,13 @@ function average(l) { // ממוצע משוקלל בנקודות זכות
   const g = l.filter(c => c.grade != null && c.credits), n = g.reduce((a, c) => a + c.credits, 0);
   return n ? Math.round(g.reduce((a, c) => a + c.grade * c.credits, 0) / n * 10) / 10 : null;
 }
+// שאלות מסוג שלא מופיע במבחן: מחוץ לתרגול הרגיל, אבל נגישות
+const extra = c => { const n = questions(c.id).length - examQs(c.id).length; return n ? `<p class="row"><button data-act="extra" data-id="${esc(c.id)}">תרגול נוסף: ${n} שאלות מסוג שלא מופיע במבחן</button></p>` : ''; };
 function courseHTML(c) {
   const qs = questions(c.id), b = bar(c.id, qs), l = allTasks().filter(t => t.course === c.id), past = c.exam && c.exam < today();
   return `<details class="card course" id="co-${esc(c.id)}"><summary><i class="dot" style="--c:${color(c.id)}"></i><b>${esc(c.name)}</b><span class="dim">${c.grade != null ? `ציון ${c.grade}` : c.exam ? (past ? 'המבחן היה ב' : 'מבחן ב') + heDate(c.exam, false) : c.sample ? 'לדוגמה' : 'בלי מבחן'}</span>${qs.length ? b.html : ''}</summary>
-  <div class="stack">${sampleTag(c.id)}${c.exam ? `<p>מבחן ב${heDate(c.exam)}${c.time ? ` בשעה ${esc(c.time)}` : ''}${c.moedB ? `<br>מועד ב׳: ${heDate(c.moedB)}` : ''}${c.format ? `<br>${esc(c.format)}` : ''}</p>` : ''}
-  ${l.length ? `<p>${hrs(sum(doneOf(l)))} מתוך ${hrs(sum(l))} שעות למידה</p>` : ''}${qs.length ? `<p class="row"><span class="tag k">${b.c.knew} ידעתי</span><span class="tag w">${b.c.weak} לחיזוק</span><span class="tag f">${b.c.failed} לא הצלחתי</span><small>מתוך ${qs.length}</small></p>` : ''}
+  <div class="stack">${sampleTag(c.id)}${c.exam ? `<p>מבחן ב${heDate(c.exam)}${c.time ? ` בשעה ${esc(c.time)}` : ''}${c.moedB ? `<br>מועד ב׳: ${heDate(c.moedB)}` : ''}${formatOf(c.id)?.text || c.format ? `<br>${esc(formatOf(c.id)?.text || c.format)}` : ''}</p>` : ''}
+  ${l.length ? `<p>${hrs(sum(doneOf(l)))} מתוך ${hrs(sum(l))} שעות למידה</p>` : ''}${qs.length ? `<p class="row"><span class="tag k">${b.c.knew} ידעתי</span><span class="tag w">${b.c.weak} לחיזוק</span><span class="tag f">${b.c.failed} לא הצלחתי</span><small>מתוך ${qs.length}</small></p>` : ''}${b.c.weak + b.c.failed ? `<p class="row"><button data-act="pool" data-k="fix">מה שסימנתי לחזק, ואיפוס</button></p>` : ''}${extra(c)}
   <div class="row">${qs.length ? `<button class="pri" data-act="drill" data-id="${esc(c.id)}">תרגול</button>` : ''}<button data-act="course" data-id="${esc(c.id)}">עריכה וציון</button></div>
   ${(c.topics || []).length ? `<ul class="topics">${c.topics.map(t => `<li ${qs.length ? '' : 'style="grid-template-columns:1fr"'}><span>${esc(t.name)}</span>${qs.length ? bar(c.id, qs.filter(q => q.topic === t.id)).html : ''}</li>`).join('')}</ul>${c.estimate ? '<p><small>גודל וקושי הנושאים הם הערכה שלי. אפשר לשנות בעריכה.</small></p>' : ''}` : `<p class="dim">עוד אין נושאים. אפשר להוסיף בעריכה.</p>`}
   ${c.materials ? `<p><small>במודל: ${esc(c.materials)}</small></p>` : ''}</div></details>`;
@@ -278,7 +340,7 @@ function viewPrint() {
   const p = UI.pdf, ck = (k, t) => `<label><input type="checkbox" id="pd-${k}" data-ch="pdf" data-k="${k}" ${p[k] ? 'checked' : ''}>${t}</label>`;
   return `<section class="hero band"><h1>עוד</h1></section>
   ${libraryHTML()}
-  <section class="band two"><div class="card stack"><h2>ללמוד על נייר</h2><p>קובץ PDF אחד עם כל מה שמסומן כאן, בגודל A4.</p><div class="checks">${ck('plan', 'הלו"ז כצ\'ק ליסט')}${ck('how', 'איך לומדים בכל סוג משימה')}${ck('q', 'שאלות אמריקאיות ונכון / לא נכון')}${ck('a', 'תשובות עם הסבר וסימוכין, בסוף הקובץ')}${ck('cards', 'כרטיסיות')}</div>
+  <section class="band two"><div class="card stack"><h2>ללמוד על נייר</h2><p>קובץ PDF אחד עם כל מה שמסומן כאן, בגודל A4.</p><div class="checks">${ck('plan', 'הלו"ז כצ\'ק ליסט')}${ck('how', 'איך לומדים בכל סוג משימה')}${ck('q', 'שאלות אמריקאיות ונכון / לא נכון, לפי מבנה המבחן')}${ck('a', 'תשובות עם הסבר וסימוכין, בסוף הקובץ')}${ck('cards', 'שאלות פתוחות')}</div>
   <div class="pick"><label>קורס<select id="pd-course" data-ch="pdf" data-k="course"><option value="">כל הקורסים של הסמסטר</option>${allCourses().map(c => `<option value="${esc(c.id)}" ${p.course === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
   <label>אילו שאלות<select id="pd-only" data-ch="pdf" data-k="only"><option value="">כולן</option><option value="fix" ${p.only ? 'selected' : ''}>רק לחיזוק ולא הצלחתי</option></select></label></div>
   <button class="pri" data-act="pdf" ${UI.busy || !downloads ? 'disabled' : ''}>${UI.busy ? 'מכין את הקובץ' : 'הורדת PDF'}</button>${downloads ? '' : '<p><small>ההורדה לא זמינה בדפדפן הזה.</small></p>'}</div>
@@ -309,13 +371,13 @@ async function makePdf() {
   if (p.how) { await P.brk(); await H1('איך לומדים בכל סוג משימה'); for (const k of Object.values(E.KINDS)) if (k.steps.length) { await H2(k.name); for (const [w, s] of k.steps) await P.text(`${Math.round(w * 100)}% מהזמן: ${s}`, { indent: 20, gap: 4 }); P.y += 18; } }
   const key = [];
   for (const c of cs) {
-    const all = questions(c.id).filter(q => ok(c, q)), qs = all.filter(q => q.type !== 'card'), cards = all.filter(q => q.type === 'card');
+    const all = (p.only ? questions(c.id) : examQs(c.id)).filter(q => ok(c, q)), qs = all.filter(q => q.type !== 'card'), cards = all.filter(q => q.type === 'card');
     if (p.q && qs.length) {
       await P.brk(); await H1(`שאלות: ${c.name}`); if (c.sample) await P.text('תוכן לדוגמה, לא מהקורסים שלך', { color: '#7a5200' });
       let n = 0; for (const q of qs) { n++; await P.text(`${n}. ${q.q}`, { size: 31, weight: 700, gap: 6, keep: 160 }); for (const o of q.type === 'tf' ? ['נכון', 'לא נכון'] : q.options) await P.box(o, { indent: 36, gap: 2 }); P.y += 22; }
       key.push([c, qs]);
     }
-    if (p.cards && cards.length) { await P.brk(); await H1(`כרטיסיות: ${c.name}`); for (const q of cards) { await P.text(q.q, { size: 31, weight: 700, gap: 2, keep: 100 }); await P.text(q.answer, { gap: 2 }); if (q.why) await P.text(q.why, { size: 27 }); await P.text('סימוכין: ' + srcText(q), { size: 24, color: '#5d4d68' }); await P.rule(); } }
+    if (p.cards && cards.length) { await P.brk(); await H1(`שאלות פתוחות: ${c.name}`); for (const q of cards) { await P.text(q.q, { size: 31, weight: 700, gap: 2, keep: 100 }); await P.text(q.answer, { gap: 2 }); if (q.why) await P.text(q.why, { size: 27 }); await P.text('סימוכין: ' + srcText(q), { size: 24, color: '#5d4d68' }); await P.rule(); } }
   }
   if (p.a) for (const [c, qs] of key) { await P.brk(); await H1(`תשובות: ${c.name}`); let n = 0; for (const q of qs) { n++; await P.text(`${n}. ${q.type === 'tf' ? (q.answer ? 'נכון' : 'לא נכון') : q.options[q.answer]}`, { weight: 700, gap: 2, keep: 90 }); if (q.why) await P.text(q.why, { size: 27, gap: 2 }); await P.text('סימוכין: ' + srcText(q), { size: 24, color: '#5d4d68', gap: 18 }); } }
   return P.save();
@@ -422,7 +484,7 @@ async function readCalendar(quiet) {
 
 /* ---------- פעולות ---------- */
 const ACT = {
-  tab: el => go(el.dataset.t), goto: el => { UI.week = weekStart(el.dataset.d); UI.filter = ''; go('plan'); document.getElementById('d-' + el.dataset.d)?.scrollIntoView({ block: 'center' }); },
+  tab: el => { if (el.dataset.t === 'practice' && UI.tab === 'practice' && !UI.R) UI.pool = null; go(el.dataset.t); }, goto: el => { UI.week = weekStart(el.dataset.d); UI.filter = ''; go('plan'); document.getElementById('d-' + el.dataset.d)?.scrollIntoView({ block: 'center' }); },
   done: el => { const t = D.tasks[el.dataset.id]; put('tasks', t.id, { ...t, done: el.checked, topics: el.checked ? topicsOf(t) : [] }); render(); },
   edit: el => dialog({ type: 'task', id: el.dataset.id }), add: el => dialog({ type: 'task', d: el.dataset.d }),
   later: el => { const t = D.tasks[el.dataset.id], d = E.addDays(t.d < today() ? today() : t.d, 1); put('tasks', t.id, { ...t, d, auto: false }); toast(`עבר ל${heDate(d)}.`, () => put('tasks', t.id, t)); render(); },
@@ -438,7 +500,19 @@ const ACT = {
   mailSeen: () => { const m = D.meta.mail; put('meta', 'mail', { ...m, seen: Math.max(...m.items.map(x => x.at)) }); toast('סומן.', () => put('meta', 'mail', m)); render(); },
   seen: () => { const c = D.meta.changes; put('meta', 'changes', { ...c, seen: Date.now() }); toast('סומן.', () => put('meta', 'changes', c)); render(); }, start: () => startRound(UI.P), quick: () => startRound({ n: prefs().round }), ten: el => startRound({ course: el.dataset.id, n: prefs().round }), only: el => { UI.filter = el.dataset.id; UI.week = weekStart(taskList().find(t => t.course === el.dataset.id && t.d >= today())?.d || today()); go('plan'); },
   term: () => dialog({ type: 'term' }), useTerm: el => { useTerm(el.dataset.id); render(); }, device: () => window.Platform.device(), update: async () => toast(await window.Platform.check() ? 'יש גרסה חדשה. אפשר לרענן מהכפתור למעלה.' : navigator.onLine ? 'זו הגרסה האחרונה.' : 'אין אינטרנט, אז אי אפשר לבדוק כרגע.'),
-  fix: () => startRound({ status: 'fix', n: 0 }), drill: el => { startRound({ course: el.dataset.id, n: prefs().round }); },
+  fix: () => startRound({ status: 'fix', n: 0 }),
+  pool: el => { UI.R = null; UI.pool = el.dataset.k; if (UI.tab === 'practice') render(); else go('practice'); }, poolX: () => { UI.pool = null; render(); scrollTo(0, 0); },
+  poolGo: el => startRound({ status: UI.pool, course: el.dataset.id, topic: el.dataset.t === '' ? '-' : el.dataset.t, n: 0 }), poolOne: el => { UI.R = { q: [{ c: el.dataset.id, id: el.dataset.q }], i: 0, total: 1, pick: null, open: false, log: {} }; render(); scrollTo(0, 0); },
+  poolReset: el => { // סימון ריק עם תאריך חדש, ולא מחיקה: כך האיפוס מגיע גם למכשירים האחרים
+    const cid = el.dataset.id, t = el.dataset.t, m = D.marks[cid], now = Date.now(), l = questions(cid).filter(q => poolHas(UI.pool, markOf(cid, q.id)) && (t === undefined || (t ? q.topic === t : !topicName(cid, q.topic)))), old = l.map(q => [q.id, m.m[q.id]]);
+    put('marks', cid, { ...m, m: { ...m.m, ...Object.fromEntries(l.map(q => [q.id, { s: null, t: now, n: 0 }])) } }); render();
+    toast(l.length === 1 ? 'שאלה אחת אופסה.' : `${l.length} שאלות אופסו.`, () => { const cur = D.marks[cid], at = Date.now(); put('marks', cid, { ...cur, m: { ...cur.m, ...Object.fromEntries(old.map(([id, x]) => [id, { ...x, t: at }])) } }); });
+  },
+  extra: el => { const c = el.dataset.id, ok = inExam(c), q = shuffle(questions(c).filter(q => !ok(q)).map(q => ({ c, id: q.id }))).slice(0, prefs().round); UI.R = { q, i: 0, total: q.length, pick: null, open: false, log: {} }; go('practice'); },
+  mock: el => startMock(el.dataset.id), mockPick: el => { const R = UI.R, id = R.q[R.i].id; R.picks[id] = +el.dataset.i; render(); }, mockGo: el => { UI.R.i += +el.dataset.n; render(); scrollTo(0, 0); $('#qh')?.focus({ preventScroll: true }); },
+  mockEnd: () => { const R = UI.R, miss = R.q.length - Object.keys(R.picks).length; if (miss && !R.sure) { R.sure = true; return toast(`${miss === 1 ? 'שאלה אחת' : miss + ' שאלות'} עוד בלי תשובה. לחיצה נוספת מסיימת בכל זאת.`); } endMock(R); },
+  mockFix: () => { const R = UI.R; UI.R = { q: R.bad.slice(), i: 0, total: R.bad.length, pick: null, open: false, log: {} }; render(); scrollTo(0, 0); },
+  src: el => { const f = libFiles().find(f => f.id === el.dataset.id); if (f) window.Library.open(f, toast, +el.dataset.p); }, drill: el => { startRound({ course: el.dataset.id, n: prefs().round }); },
   pick: el => { UI.R.pick = +el.dataset.i; UI.R.open = true; render(); $('#ans')?.focus({ preventScroll: true }); $('.marks')?.scrollIntoView({ block: 'nearest' }); }, open: () => { UI.R.open = true; render(); $('#ans')?.focus(); },
   mark: el => {
     const R = UI.R, r = R.q[R.i], k = el.dataset.k, m = D.marks[r.c] || { m: {} }, old = m.m[r.id];
@@ -451,6 +525,7 @@ const ACT = {
   ics: () => save('למידה.ics', makeIcs()), install: () => desktop?.install.request()
 };
 function step(R) { R.i++; R.pick = null; R.open = false; render(); scrollTo(0, 0); $('#qh')?.focus({ preventScroll: true }); }
+addEventListener('contextmenu', ev => { if (ev.target.closest('button,summary,nav,#top,a') && matchMedia('(pointer:coarse)').matches) ev.preventDefault(); }); // לחיצה ארוכה: בלי תפריט של דפדפן
 document.addEventListener('click', ev => { const el = ev.target.closest('[data-act]'); if (el && !el.disabled) ACT[el.dataset.act]?.(el); });
 document.addEventListener('change', ev => {
   const el = ev.target, k = el.dataset.k; if (!el.dataset.ch) return;
@@ -468,7 +543,8 @@ function render() {
   const id = document.activeElement?.id, open = [...document.querySelectorAll('#view details[open]')].map(d => d.id);
   $('#view').innerHTML = { today: viewToday, plan: viewPlan, practice: viewPractice, courses: viewCourses, print: viewPrint }[UI.tab]();
   for (const x of open) { const d = document.getElementById(x); if (d) d.open = true; }
-  document.querySelectorAll('#nav a').forEach(a => a.getAttribute('href') === '#' + UI.tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  document.querySelectorAll('#nav button').forEach(a => a.dataset.t === UI.tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  document.querySelectorAll('.shot').forEach(el => window.Library?.shot(libFiles().find(f => f.id === el.dataset.id), +el.dataset.p, el.dataset.box ? el.dataset.box.split(',').map(Number) : null, el));
   if (id && !$('#dlg').open) document.getElementById(id)?.focus({ preventScroll: true });
 }
 function go(t) { if (location.hash !== '#' + t) location.hash = t; UI.tab = t; render(); scrollTo(0, 0); }
@@ -479,7 +555,7 @@ addEventListener('hashchange', () => { const t = location.hash.slice(1); if (VIE
 let raf; const soon = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(render); };
 async function start(saved) {
   try { const k = JSON.parse(sessionStorage.getItem('ui') || 'null'); if (k) Object.assign(UI, k); } catch { /* אין מצב קודם */ }
-  addEventListener('pagehide', () => { try { sessionStorage.setItem('ui', JSON.stringify({ week: UI.week, filter: UI.filter, R: UI.R })); } catch { /* לא נורא */ } });
+  addEventListener('pagehide', () => { try { sessionStorage.setItem('ui', JSON.stringify({ week: UI.week, filter: UI.filter, R: UI.R, pool: UI.pool })); } catch { /* לא נורא */ } });
   if (saved?.UI) Object.assign(UI, saved.UI, { busy: false });
   const h = location.hash.slice(1); if (VIEWS.includes(h)) UI.tab = h;
   window.claude?.hot?.snapshot?.(() => ({ UI, dlg: openDlg, vals: openDlg ? Object.fromEntries(new FormData($('#dlg form'))) : null }));

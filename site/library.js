@@ -24,7 +24,25 @@ window.Library = (() => {
   const drop = async (files, c) => { await window.Platform.lib.drop(files.filter(f => f.c === c).flatMap(ids)); refresh(); };
 
   let pdfjs;
-  async function open(f, say) {
+  async function load(id) {
+    const data = await window.Platform.lib.open(id);
+    if (!pdfjs) { pdfjs = await import(new URL('pdfjs/pdf.min.mjs', location.href)); pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs/pdf.worker.min.mjs', location.href).href; }
+    const base = new URL('pdfjs/', location.href).href; return pdfjs.getDocument({ data, standardFontDataUrl: base + 'fonts/', wasmUrl: base + 'wasm/', isEvalSupported: false }).promise;
+  }
+  // תמונה של עמוד, או של חלק ממנו (box = [x,y,w,h] כחלקים של העמוד), לתוך הכפתור שליד התשובה. התמונות האחרונות נשמרות בזיכרון
+  const shots = new Map(); let last = null;
+  async function shot(f, p, box, el) {
+    if (!f) return; const key = [f.id, p, box].join(':'), put = x => { if (el.isConnected) el.replaceChildren(...[].concat(x)); };
+    if (shots.get(key) instanceof HTMLCanvasElement) return put(shots.get(key));
+    if (!shots.has(key)) shots.set(key, (async () => {
+      if (last?.id !== f.id) { const old = last; last = { id: f.id, doc: load(f.id) }; old?.doc.then(d => d.loadingTask.destroy(), () => {}); }
+      const pg = await (await last.doc).getPage(p), v1 = pg.getViewport({ scale: 1 }), [x, y, w, h] = box || [0, 0, 1, 1], k = Math.min(1600, 760 * Math.min(devicePixelRatio || 1, 2)) / (v1.width * w), v = pg.getViewport({ scale: k, offsetX: -x * v1.width * k, offsetY: -y * v1.height * k }), c = document.createElement('canvas');
+      c.width = Math.round(v1.width * w * k); c.height = Math.round(v1.height * h * k); await pg.render({ canvas: c, viewport: v }).promise; pg.cleanup(); return c;
+    })());
+    try { const c = await shots.get(key); shots.set(key, c); if (shots.size > 12) shots.delete(shots.keys().next().value); put(c); if (!have.has(f.id)) have.add(f.id); }
+    catch (e) { shots.delete(key); if (last?.id === f.id) { last = null; if (!e?.code) console.error(e); } const s = document.createElement('span'); s.textContent = e?.code === 'offline' ? 'אין אינטרנט, והמסמך עוד לא ירד למכשיר. מורידים את הקורס בלשונית "עוד", תחת "הקבצים שלי".' : WHY[e?.code] || 'לא הצלחתי להציג את העמוד.'; put(s); }
+  }
+  async function open(f, say, page) {
     const d = document.createElement('dialog'); d.className = 'viewer'; d.setAttribute('aria-label', f.t);
     d.innerHTML = `<header><b>${esc(f.t)}</b><span id="vPage" class="dim"></span><button data-v="-" aria-label="הקטנה">−</button><button data-v="+" aria-label="הגדלה">+</button><button data-v="s">שמירת עותק</button><button data-v="x" class="pri">סגירה</button></header><div class="pages" tabindex="0"><p class="dim">פותח את הקובץ.</p></div>`;
     document.body.append(d); d.showModal();
@@ -39,14 +57,12 @@ window.Library = (() => {
       for (let n = 1; n <= doc.numPages; n++) { const el = document.createElement('div'); el.dataset.n = n; el.style.cssText = `width:${w}px;aspect-ratio:${first.width}/${first.height}`; box.append(el); seen.observe(el); }
       box.scrollTop = at * box.scrollHeight; count();
     }
-    const count = () => { const h = box.firstElementChild?.offsetHeight + 10; d.querySelector('#vPage').textContent = `עמ׳ ${Math.min(doc.numPages, Math.floor((box.scrollTop + box.clientHeight / 2) / h) + 1)} מתוך ${doc.numPages}`; };
+    const count = () => { const h = box.firstElementChild?.offsetHeight + 10; d.querySelector('#vPage').textContent = `עמ׳ ${Math.min(doc.numPages, Math.floor((box.scrollTop + Math.min(box.clientHeight, h) / 2) / h) + 1)} מתוך ${doc.numPages}`; };
     box.onscroll = () => doc && count();
     try {
-      const data = await window.Platform.lib.open(f.id); if (!alive) return;
-      if (!pdfjs) { pdfjs = await import(new URL('pdfjs/pdf.min.mjs', location.href)); pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs/pdf.worker.min.mjs', location.href).href; }
-      const base = new URL('pdfjs/', location.href).href; doc = await pdfjs.getDocument({ data, standardFontDataUrl: base + 'fonts/', wasmUrl: base + 'wasm/', isEvalSupported: false }).promise; if (!alive) return doc.loadingTask.destroy();
-      await draw(); box.focus();
+      doc = await load(f.id); if (!alive) return doc.loadingTask.destroy();
+      await draw(); const at = page > 1 && box.children[page - 1]; if (at) box.scrollTop = at.offsetTop - box.offsetTop - 8; box.focus({ preventScroll: true }); count();
     } catch (e) { console.error(e); if (alive) d.close(); say(WHY[e?.code] || 'לא הצלחתי לפתוח את הקובץ.'); }
   }
-  return { html, get, stop, drop, open, refresh, onChange: f => { change = f; } };
+  return { html, get, stop, drop, open, shot, refresh, onChange: f => { change = f; } };
 })();
