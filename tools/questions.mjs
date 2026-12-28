@@ -1,7 +1,7 @@
 // שאלות ומבני מבחן -> החומר המוצפן. מקור של שאלה מקבל את מזהה הקובץ בספרייה (f), עמוד (p) וחלק מהעמוד (box).
 // node tools/questions.mjs <תיקיית שאלות> <library.json> private/content.json stats physio intro
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 const [dir, libFile, contentFile, ...courses] = process.argv.slice(2), read = f => JSON.parse(readFileSync(f, 'utf8'));
 const content = read(contentFile), files = content.docs['content/library'].files, paths = read(libFile).courses.flatMap(c => c.files.map(f => f.path));
@@ -14,7 +14,7 @@ function crop(file, p, b) {
   const x = lim((mx + b[0] * W - cx) / (cX - cx)), X = lim((mx + (b[0] + b[2]) * W - cx) / (cX - cx)), y = lim((cY - (mY - b[1] * H)) / (cY - cy)), Y = lim((cY - (mY - (b[1] + b[3]) * H)) / (cY - cy));
   return [x, y, X - x, Y - y].map(v => Math.round(v * 1e4) / 1e4);
 }
-const byPath = new Map(paths.map((p, i) => [p, files[i]]));
+const byPath = new Map(paths.flatMap((p, i) => [[p, files[i]], ...(files[i].orig ? [[join(dirname(p), 'pdf', basename(p).replace(/\.\w+$/, '.pdf')), files[i]]] : [])]));
 for (const c of courses) {
   const at = `content/${c}-1`, old = content.docs[at]?.items || [], { items } = read(join(dir, c + '.json')), ids = new Set(items.map(q => q.id));
   const lost = old.filter(q => !ids.has(q.id)); if (lost.length || ids.size !== items.length) throw new Error(`${c}: מזהים שנעלמו או כפולים: ${lost.map(q => q.id)}`);
