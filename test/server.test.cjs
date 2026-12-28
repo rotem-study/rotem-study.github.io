@@ -101,6 +101,13 @@ test('הלו"ז משתנה רק כשהאילוצים משתנים, ושומר ע
   const back = E.adapt({ ...args, tasks: after, busy: [], was: busy }); assert.ok(back.put.length);
   const gone = day[0], sk = E.adapt({ ...args, force: true, tasks: base.filter(t => t !== gone), busy: [], skips: [gone] }); assert.ok(!sk || !sk.put.some(t => t.d === gone.d && t.start === gone.start));
 });
+test('אחרי שיעור בקמפוס הלמידה מתחילה רק שעה אחריו, ומשימה מוקדמת מדי זזה', () => {
+  const S = { dayEnd: '20:00', classes: ['אלף', 'בית'] }, d = '2027-01-04', at = busy => E.build({ settings: S, courses: CS, busy }).filter(t => t.d === d).map(t => t.start)[0];
+  assert.equal(at([{ d, s: '08:00', e: '14:00', t: '\u200fאלף שיעור' }]), '15:00'); assert.equal(at([{ d, s: '08:00', e: '14:00', t: 'ארוחה' }]), '14:30');
+  for (const t of ['אלף שיעור (מקוון)', 'אלף זום', 'צפייה אלף', 'אלף מועד א']) assert.ok(!E.isClass(t, S.classes), t);
+  const base = E.build({ settings: { dayEnd: '20:00' }, courses: CS, busy: [{ d, s: '08:00', e: '14:00', t: 'אלף' }] }), busy = [{ d, s: '08:00', e: '14:00', t: 'אלף' }], r = E.adapt({ settings: S, courses: CS, tasks: base, busy, was: busy, now: NOW });
+  assert.equal(r.put.find(t => t.d === d).start, '15:00');
+});
 test('באמצע יום: מה שהתחיל לא זז, ושום דבר לא נכנס לעבר', () => {
   const base = E.build({ settings: {}, courses: CS }), d = '2027-01-19', now = { d, m: 13 * 60 }, r = E.adapt({ settings: {}, courses: CS, tasks: base, now, was: [], busy: [{ d, s: '16:00', e: '17:00', t: 'x' }] });
   assert.ok(r.put.every(t => t.d > d || E.mins(t.start) >= 13 * 60 + 30)); const first = base.find(t => t.d === d); assert.ok(!r.del.includes(first.id));

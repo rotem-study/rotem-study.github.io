@@ -36,7 +36,7 @@ function doGet() {
   if (!LOGIN_PAGE) return ContentService.createTextOutput('');
   var n = ('0000000' + parseInt(sha_(random_()).slice(0, 12), 16) % 1e8).slice(-8);
   PropertiesService.getScriptProperties().setProperty('TICKET', JSON.stringify({ h: sha_(n), x: Date.now() + 10 * 60000, n: 0 }));
-  return HtmlService.createHtmlOutput('<div dir="rtl" style="font:18px/1.6 Arial,sans-serif;max-width:420px;margin:12vh auto;padding:0 20px;text-align:center;color:#25132f"><h1 style="font-size:26px">Google אישרה שזה החשבון שלך</h1><p><a target="_top" href="' + APP + '#t=' + n + '" style="display:inline-block;background:#43195a;color:#fff;padding:14px 26px;border-radius:12px;text-decoration:none;font-weight:bold">המשך לאפליקציה</a></p><p>אם האפליקציה המותקנת לא נפתחת, הקלידי בה את המספר:</p><p style="font-size:34px;font-weight:bold;letter-spacing:3px" dir="ltr">' + n + '</p><p style="font-size:15px">המספר תקף ל-10 דקות ולכניסה אחת.</p></div>').setTitle('כניסה - הלמידה שלי').addMetaTag('viewport', 'width=device-width,initial-scale=1');
+  return HtmlService.createHtmlOutput('<div dir="rtl" style="font:18px/1.6 Arial,sans-serif;max-width:420px;margin:12vh auto;padding:0 20px;text-align:center;color:#3b2f4d"><h1 style="font-size:26px">Google אישרה שזה החשבון שלך</h1><p><a target="_top" href="' + APP + '#t=' + n + '" style="display:inline-block;background:#cbb8ea;color:#33264a;padding:14px 26px;border-radius:12px;text-decoration:none;font-weight:bold">המשך לאפליקציה</a></p><p>אם האפליקציה המותקנת לא נפתחת, הקלידי בה את המספר:</p><p style="font-size:34px;font-weight:bold;letter-spacing:3px" dir="ltr">' + n + '</p><p style="font-size:15px">המספר תקף ל-10 דקות ולכניסה אחת.</p></div>').setTitle('כניסה - הלמידה שלי').addMetaTag('viewport', 'width=device-width,initial-scale=1');
 }
 // המספר מדף הכניסה: חד-פעמי, ל-10 דקות, ועד 10 ניחושים
 function ticket_(P, n) {
@@ -157,6 +157,7 @@ function state_(all) {
   Object.keys(all).forEach(function (k) { var m = /^D:(courses|tasks|limits|meta)\/(.+)#0$/.exec(k); if (m) { var r = read_(all, m[1] + '/' + m[2]); if (r && r.v) o[m[1]][m[2]] = r.v; } });
   var term = (o.meta.term && o.meta.term.id) || '1-1', of = function (c) { return c.term || '1-1'; }, today = Engine.iso(new Date());
   o.settings = o.meta[term === '1-1' ? 'settings' : 'settings-' + term] || {};
+  o.settings.classes = Object.keys(o.courses).filter(function (k) { return !o.courses[k].sample; }).map(function (k) { return o.courses[k].name; }).concat((o.meta.classes && o.meta.classes.names) || []);
   o.active = Object.keys(o.courses).map(function (k) { return o.courses[k]; }).filter(function (c) { return !c.sample && c.exam && (of(c) === term || (of(c) < term && c.exam >= today)); });
   return o;
 }

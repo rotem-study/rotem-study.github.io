@@ -13,13 +13,17 @@
   const OWN_STUDY = /^(מטלה|צפייה|קריאת סיכום)/;
   const isExam = t => /מועד\s*[אב]/.test(t);
 
-  // חלונות פנויים ביום, אחרי הורדת אירועים ורווח של חצי שעה סביבם
+  // שיעור בקמפוס: אחריו צריך שעה כדי לחזור הביתה. S.classes = שמות הקורסים. שיעור מקוון, מטלה וצפייה הם מהבית
+  const plain = t => String(t || '').replace(/[\u200e\u200f]/g, '').trim();
+  const isClass = (t, names = []) => { t = plain(t); return !/מקוון|זום|zoom/i.test(t) && !OWN_STUDY.test(t) && !isExam(t) && names.some(n => n && t.startsWith(plain(n))); };
+  const after = (b, S) => b.tight ? 0 : isClass(b.t, S.classes) ? 60 : 30;
+  // חלונות פנויים ביום, אחרי הורדת אירועים, חצי שעה לפניהם, וחצי שעה (או שעה, אחרי שיעור) אחריהם
   function freeWindows(d, busy, S) {
     let w = [[mins(S.dayStart), mins(S.dayEnd)]];
     for (const b of busy) {
       if (b.d !== d || !b.s) continue;
       if (d >= S.examFrom && OWN_STUDY.test(b.t)) continue;
-      const pad = b.tight ? 0 : 30, a = mins(b.s) - pad, z = mins(b.e) + pad;
+      const a = mins(b.s) - (b.tight ? 0 : 30), z = mins(b.e) + after(b, S);
       w = w.flatMap(([x, y]) => z <= x || a >= y ? [[x, y]] : [[x, a], [z, y]].filter(([p, q]) => q - p >= 45));
     }
     return w;
@@ -106,7 +110,7 @@
     if (!force) {
       const slots = (d, b) => JSON.stringify(freeWindows(d, b.filter(x => !isExam(x.t)).concat(past), S)); let diff = false;
       if (was) for (let d = now.d > S.start ? now.d : S.start; d < last && !diff; d = addDays(d, 1)) diff = slots(d, was) !== slots(d, busy);
-      const hit = old.some(t => busy.some(b => b.d === t.d && b.s && !isExam(b.t) && !(t.d >= S.examFrom && OWN_STUDY.test(b.t)) && mins(b.s) < mins(t.start) + t.mins && mins(b.e) > mins(t.start)));
+      const hit = old.some(t => busy.some(b => b.d === t.d && b.s && !isExam(b.t) && !(t.d >= S.examFrom && OWN_STUDY.test(b.t)) && mins(b.s) < mins(t.start) + t.mins && mins(b.e) + (isClass(b.t, S.classes) ? 60 : 0) > mins(t.start)));
       if (!diff && !hit) return null;
     }
     const credit = {}; for (const t of tasks) if (t.done) credit[t.course] = (credit[t.course] || 0) + t.mins;
@@ -145,6 +149,6 @@
     own: { name: 'משימה שלי', steps: [] }
   };
 
-  root.Engine = { build, adapt, assign, freeWindows, addDays, diff, toDate, iso, mins, hhmm, isExam, KINDS, DEFAULTS, topicWeight, OWN_STUDY };
+  root.Engine = { build, adapt, assign, freeWindows, addDays, diff, toDate, iso, mins, hhmm, isExam, isClass, KINDS, DEFAULTS, topicWeight, OWN_STUDY };
   if (typeof module !== 'undefined') module.exports = root.Engine;
 })(typeof window !== 'undefined' ? window : globalThis);

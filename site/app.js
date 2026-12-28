@@ -45,6 +45,7 @@ const termNow = () => D.meta.term?.id || FIRST, termOf = c => c?.term || FIRST;
 const termName = id => { const [y, s] = id.split('-'); return `שנה ${YEARS[y - 1]}׳, ${SEMS[s - 1]}${s < 3 ? '׳' : ''}`; };
 const setKey = (t = termNow()) => t === FIRST ? 'settings' : 'settings-' + t;
 const settings = () => ({ ...E.DEFAULTS, ...(D.meta[setKey()] || {}) });
+const classNames = () => [...Object.values(D.courses).filter(c => !c.sample).map(c => c.name), ...(D.meta.classes?.names || [])];
 const allCourses = () => Object.values(D.courses).sort((a, b) => (a.sample ? 1 : 0) - (b.sample ? 1 : 0) || (a.exam || '9').localeCompare(b.exam || '9'));
 // פעיל: הסמסטר הנוכחי, וגם מבחן שעוד לא היה מסמסטר קודם
 const prefs = () => ({ round: 10, theme: '', ...(D.meta.prefs || {}) });
@@ -380,7 +381,7 @@ $('#dlg').addEventListener('submit', ev => {
   } else if (o.type === 'rebuild') {
     const s = { start: v.start, examFrom: v.examFrom, wd: v.wd * 60, we: v.we * 60, full: v.full * 60, dayStart: v.dayStart, dayEnd: v.dayEnd }, key = setKey(), prevS = D.meta[key], prev = { ...D.tasks }, T = today();
     if (E.mins(v.dayEnd) - E.mins(v.dayStart) < 60) return toast('צריך לפחות שעה בין "לא לפני" ל"לא אחרי".');
-    const n = new Date(), r = E.adapt({ settings: s, courses: courseList().filter(c => c.exam && !c.sample), tasks: Object.values(prev), busy: events(), skips: D.meta.skips?.items || [], now: { d: T, m: n.getHours() * 60 + n.getMinutes() }, force: true }) || { put: [], del: [] };
+    const n = new Date(), r = E.adapt({ settings: { ...s, classes: classNames() }, courses: courseList().filter(c => c.exam && !c.sample), tasks: Object.values(prev), busy: events(), skips: D.meta.skips?.items || [], now: { d: T, m: n.getHours() * 60 + n.getMinutes() }, force: true }) || { put: [], del: [] };
     put('meta', key, s); for (const id of r.del) put('tasks', id, null);
     for (const t of r.put) put('tasks', t.id, t);
     toast('הלו"ז נבנה מחדש.', () => { put('meta', key, prevS || null); for (const id of Object.keys(D.tasks)) if (!prev[id]) put('tasks', id, null); for (const [id, t] of Object.entries(prev)) if (D.tasks[id] !== t) put('tasks', id, t); });
