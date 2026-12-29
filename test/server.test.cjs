@@ -166,3 +166,8 @@ test('כוונון: share, יום קצר לקורס אחרון, split, משקל 
   const topics = [{ id: 'x', w: 1 }, { id: 'y', w: 9 }, { id: 'z', w: 5, drill: 180 }], out = E.assign(base, { ...cs[1], topics }), n = id => base.filter(t => t.kind === 'practice' && out[t.id]?.topics.includes(id)).length;
   assert.ok(n('y') > n('x')); assert.ok(base.some(t => t.kind === 'practice' && out[t.id]?.topics.join() === 'z'));
 });
+
+test('שעות ליום מסוים גוברות על השעות הרגילות', () => {
+  const cs = [{ id: 'a', name: 'אלף', exam: '2027-01-26', load: 3 }], on = (days, d) => E.build({ settings: { days }, courses: cs }).filter(t => t.d === d).reduce((n, t) => n + t.mins, 0);
+  assert.equal(on({}, '2027-01-15'), 240); assert.equal(on({ '2027-01-15': 60 }, '2027-01-15'), 60); assert.equal(on({ '2027-01-16': 300 }, '2027-01-16'), 300); assert.equal(on({ '2027-01-15': 0 }, '2027-01-15'), 0);
+});

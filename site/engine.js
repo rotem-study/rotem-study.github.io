@@ -70,6 +70,7 @@
       const wk = toDate(d).getDay();
       let cap = d >= S.examFrom ? S.full : wk >= 5 ? S.we : S.wd;
       const ahead = cs.filter(c => c.exam > d); if (ahead.length === 1 && ahead[0].day) cap = Math.min(cap, ahead[0].day);
+      if (S.days?.[d] !== undefined) cap = S.days[d]; // יום שנקבעו לו שעות משלו
       cap -= keep.filter(k => k.d === d).reduce((a, k) => a + k.mins, 0);
       blocks.push(...dayBlocks(d, cap, all, S));
     }

@@ -168,7 +168,7 @@ function viewPlan() {
   <div class="row"><button data-act="week" data-n="-7">השבוע הקודם</button><button data-act="week" data-n="7">השבוע הבא</button></div></div>
   <div class="row" style="margin-top:18px"><button class="pri" data-act="add" data-d="${T7.includes(T) ? T : w < S.start ? S.start : w}">הוספת משימה</button><button data-act="limit">יש לי אילוץ</button></div></section>
   <section class="band">${movedHTML()}
-  <details id="planMore" class="more"><summary>סינון, יומן ובנייה מחדש</summary><div class="stack"><label style="max-width:280px">להציג רק<select id="pf" data-ch="filter"><option value="">כל הקורסים</option>${courseList().filter(c => !c.sample).map(c => `<option value="${esc(c.id)}" ${UI.filter === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label><p class="row"><button data-act="cal">${UI.busy ? 'קורא מהיומן' : 'עדכון מהיומן'}</button><button data-act="rebuild">בנייה מחדש של הלו"ז</button></p><small>${at ? `היומן נקרא לאחרונה: ${esc(new Date(at).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }))}. האתר רק קורא ממנו.` : 'היומן עוד לא נקרא.'}</small></div></details>
+  <details id="planMore" class="more"><summary>סינון, יומן ובנייה מחדש</summary><div class="stack"><label style="max-width:280px">להציג רק<select id="pf" data-ch="filter"><option value="">כל הקורסים</option>${courseList().filter(c => !c.sample).map(c => `<option value="${esc(c.id)}" ${UI.filter === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label><p class="row"><button data-act="cal">${UI.busy ? 'קורא מהיומן' : 'עדכון מהיומן'}</button><button data-act="dayhours" data-d="${T7.includes(T) ? T : w}">שעות ליום מסוים</button><button data-act="rebuild">בנייה מחדש של הלו"ז</button></p>${Object.keys(S.days || {}).some(d => d >= T) ? `<p><small>ימים עם שעות משלהם: ${Object.entries(S.days).filter(([d]) => d >= T).sort().map(([d, m]) => `${short(d)} (עד ${m ? dur(m) : 'בלי למידה'})`.replace('עד בלי', 'בלי')).join(', ')}.</small></p>` : ''}<small>${at ? `היומן נקרא לאחרונה: ${esc(new Date(at).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }))}. האתר רק קורא ממנו.` : 'היומן עוד לא נקרא.'}</small></div></details>
   ${T7.map(d => {
     if (before(d) || (T < S.start && d === T)) return '';
     const l = ts.filter(t => t.d === d), ev = events().filter(e => e.d === d && !E.isExam(e.t)).sort((a, b) => (a.s || '').localeCompare(b.s || '')), x = allCourses().filter(c => c.exam === d && !c.sample);
@@ -410,6 +410,9 @@ function dialog(o, vals) {
   } else if (o.type === 'term') {
     const [y, s] = termNow().split('-').map(Number), next = s < 2 ? `${y}-2` : y < YEARS.length ? `${y + 1}-1` : termNow();
     h = `<h2 id="dlgT">מעבר לסמסטר</h2><p>מסך הבית, הלו"ז והתרגול יעברו לסמסטר שתבחרי. שום דבר לא נמחק: הקורסים, הציונים והסימונים הקודמים נשארים בלשונית הקורסים, ומבחן שעוד לא היה ממשיך להופיע.</p><label>סמסטר<select id="f-term" name="term">${termOpts(next)}</select></label>${end()}`;
+  } else if (o.type === 'dayhours') {
+    const d = o.d < S.start ? S.start : o.d;
+    h = `<h2 id="dlgT">שעות ליום מסוים</h2><p>כמה שעות ללמוד לכל היותר ביום הזה. שדה ריק מחזיר את היום לשעות הרגילות. שאר הלו"ז מסתדר מחדש, ומה שסיימת או ערכת נשאר.</p><div class="f2">${F('d', 'תאריך', 'date', d, 'required')}${F('h', 'שעות', 'number', S.days?.[d] !== undefined ? S.days[d] / 60 : '', 'min="0" max="12" step="0.5"')}</div>${end()}`;
   } else if (o.type === 'rebuild') {
     h = `<h2 id="dlgT">בנייה מחדש של הלו"ז</h2><p>משימות שסיימת ומשימות שערכת נשארות. כל השאר מתוכנן מחדש סביב היומן והאילוצים, ואפשר לבטל מיד אחר כך.</p><div class="f2">${F('start', 'מתחילים ב', 'date', S.start, 'required')}${F('examFrom', 'ימים מלאים מ', 'date', S.examFrom, 'required')}${F('wd', 'שעות ביום רגיל', 'number', S.wd / 60, 'min="0" max="12" step="0.5" required')}${F('we', 'שעות בשישי ובשבת', 'number', S.we / 60, 'min="0" max="12" step="0.5" required')}${F('full', 'שעות ביום מלא', 'number', S.full / 60, 'min="0" max="12" step="0.5" required')}<span></span>${F('dayStart', 'לא לפני', 'time', S.dayStart, 'required')}${F('dayEnd', 'לא אחרי', 'time', S.dayEnd, 'required')}</div>${end()}`;
   } else {
@@ -423,6 +426,14 @@ function useTerm(id) {
   const old = D.meta.term || null, k = setKey(id), fresh = !D.meta[k] && id !== FIRST; if (id === termNow()) return;
   put('meta', 'term', { id }); if (fresh) put('meta', k, { ...settings(), start: today(), examFrom: E.addDays(today(), 90) }); UI.week = null; UI.filter = '';
   toast(`עברת ל${termName(id)}.${fresh ? ' אחרי שיהיו קורסים ותאריכים, בני את הלו"ז מחדש.' : ''}`, () => { put('meta', 'term', old); if (fresh) put('meta', k, null); });
+}
+// בנייה מחדש עם הגדרות חדשות. ביטול מחזיר גם את ההגדרות וגם את המשימות
+function replanAll(s) {
+  const key = setKey(), prevS = D.meta[key], prev = { ...D.tasks }, T = today();
+  const n = new Date(), r = E.adapt({ settings: { ...s, classes: classNames() }, courses: courseList().filter(c => c.exam && !c.sample), tasks: Object.values(prev), busy: events(), skips: D.meta.skips?.items || [], now: { d: T, m: n.getHours() * 60 + n.getMinutes() }, force: true }) || { put: [], del: [] };
+  put('meta', key, s); for (const id of r.del) put('tasks', id, null);
+  for (const t of r.put) put('tasks', t.id, t);
+  toast('הלו"ז נבנה מחדש.', () => { put('meta', key, prevS || null); for (const id of Object.keys(D.tasks)) if (!prev[id]) put('tasks', id, null); for (const [id, t] of Object.entries(prev)) if (D.tasks[id] !== t) put('tasks', id, t); });
 }
 const closeDlg = () => { openDlg = null; $('#dlg').close(); };
 $('#dlg').addEventListener('close', () => { openDlg = null; });
@@ -441,13 +452,13 @@ $('#dlg').addEventListener('submit', ev => {
     toast('נשמר. כדי שהלו"ז יתעדכן, בחרי "בנייה מחדש" בלשונית הלו"ז.');
   } else if (o.type === 'term') {
     useTerm(v.term);
+  } else if (o.type === 'dayhours') {
+    const days = { ...(settings().days || {}) }; if (v.h === '') delete days[v.d]; else days[v.d] = v.h * 60;
+    UI.week = weekStart(v.d); replanAll({ ...(D.meta[setKey()] || {}), days });
   } else if (o.type === 'rebuild') {
-    const s = { start: v.start, examFrom: v.examFrom, wd: v.wd * 60, we: v.we * 60, full: v.full * 60, dayStart: v.dayStart, dayEnd: v.dayEnd }, key = setKey(), prevS = D.meta[key], prev = { ...D.tasks }, T = today();
+    const s = { ...(D.meta[setKey()] || {}), start: v.start, examFrom: v.examFrom, wd: v.wd * 60, we: v.we * 60, full: v.full * 60, dayStart: v.dayStart, dayEnd: v.dayEnd };
     if (E.mins(v.dayEnd) - E.mins(v.dayStart) < 60) return toast('צריך לפחות שעה בין "לא לפני" ל"לא אחרי".');
-    const n = new Date(), r = E.adapt({ settings: { ...s, classes: classNames() }, courses: courseList().filter(c => c.exam && !c.sample), tasks: Object.values(prev), busy: events(), skips: D.meta.skips?.items || [], now: { d: T, m: n.getHours() * 60 + n.getMinutes() }, force: true }) || { put: [], del: [] };
-    put('meta', key, s); for (const id of r.del) put('tasks', id, null);
-    for (const t of r.put) put('tasks', t.id, t);
-    toast('הלו"ז נבנה מחדש.', () => { put('meta', key, prevS || null); for (const id of Object.keys(D.tasks)) if (!prev[id]) put('tasks', id, null); for (const [id, t] of Object.entries(prev)) if (D.tasks[id] !== t) put('tasks', id, t); });
+    replanAll(s);
   } else {
     if (v.e <= v.s) return toast('שעת הסיום צריכה להיות אחרי ההתחלה.');
     const id = 'l-' + uid(); put('limits', id, { id, d: v.d, s: v.s, e: v.e, t: v.t }); UI.week = weekStart(v.d); toast('האילוץ נוסף, והלו"ז יסתדר סביבו.', () => { put('limits', id, null); adaptSoon(); }); adaptSoon();
@@ -490,7 +501,7 @@ const ACT = {
   edit: el => dialog({ type: 'task', id: el.dataset.id }), add: el => dialog({ type: 'task', d: el.dataset.d }),
   later: el => { const t = D.tasks[el.dataset.id], d = E.addDays(t.d < today() ? today() : t.d, 1); put('tasks', t.id, { ...t, d, auto: false }); toast(`עבר ל${heDate(d)}.`, () => put('tasks', t.id, t)); render(); },
   week: el => { UI.week = E.addDays(UI.week || weekStart(today() < settings().start ? settings().start : today()), +el.dataset.n); render(); },
-  rebuild: () => dialog({ type: 'rebuild' }), limit: () => dialog({ type: 'limit' }), course: el => dialog({ type: 'course', id: el.dataset.id }), close: closeDlg, cal: () => readCalendar(),
+  rebuild: () => dialog({ type: 'rebuild' }), dayhours: el => dialog({ type: 'dayhours', d: el.dataset.d }), limit: () => dialog({ type: 'limit' }), course: el => dialog({ type: 'course', id: el.dataset.id }), close: closeDlg, cal: () => readCalendar(),
   unlimit: el => { const l = D.limits[el.dataset.id]; put('limits', l.id, null); toast('האילוץ הוסר.', () => put('limits', l.id, l)); render(); },
   adopt: el => { const c = D.courses[el.dataset.id], e = D.meta.calendar.events.find(e => e.t === c.cal); put('courses', c.id, { ...c, exam: e.d, time: e.s, end: e.e }); toast('התאריך עודכן. כדאי לבנות את הלו"ז מחדש.', () => put('courses', c.id, c)); render(); },
   del: () => { const o = openDlg, coll = o.type === 'task' ? 'tasks' : 'courses', old = D[coll][o.id]; put(coll, o.id, null); const sk = D.meta.skips; if (old?.auto && old.start) put('meta', 'skips', { items: [...(sk?.items || []), { d: old.d, start: old.start, mins: old.mins }].slice(-60) }); closeDlg(); toast('נמחק מהאתר.', () => { put(coll, o.id, old); if (old?.auto) put('meta', 'skips', sk || null); }); render(); },
