@@ -200,3 +200,11 @@ test('זמני הלימוד ביומן עוקבים אחרי הלו"ז, ורק �
   sync({ 'tasks/1': null, 'tasks/2': null }); assert.equal(pub(), 0); assert.equal(app().length, 2); // לו"ז ריק לא מוחק
   assert.equal(JSON.stringify(cal.filter(e => mine.includes(e))), keep); s.run('tick()');
 });
+
+test('סדר המבחנים: רק הקורס הבא מקדים, ולעולם לא ביום שלפני מבחן', () => {
+  const cs = [['a', '2027-01-20'], ['b', '2027-01-26'], ['c', '2027-02-07'], ['d', '2027-02-11'], ['e', '2027-02-14'], ['f', '2027-02-25']].map(([id, exam]) => ({ id, name: id, exam, time: '09:00', load: 3 }));
+  const check = l => { for (const t of l) { const i = cs.findIndex(c => c.id === t.course), next = cs.findIndex(c => c.exam > t.d); assert.ok(i === next || i === next + 1, t.id); if (cs[next].exam === E.addDays(t.d, 1)) assert.equal(i, next); } for (const d of new Set(l.map(t => t.d))) assert.ok(new Set(l.filter(t => t.d === d).map(t => t.course)).size <= 2); };
+  const all = E.build({ settings: {}, courses: cs }); check(all); for (const c of cs) assert.ok(all.some(t => t.course === c.id));
+  const now = { d: '2027-02-01', m: 0 }, r = E.adapt({ settings: {}, courses: cs, tasks: all.map(t => ({ ...t, done: t.d < now.d })), busy: [{ d: '2027-02-03', s: '09:00', e: '13:00', t: 'רופא' }], was: [], now });
+  assert.ok(r); check(r.put.filter(t => t.d >= now.d)); assert.ok(!r.put.some(t => t.d < now.d));
+});

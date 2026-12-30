@@ -75,26 +75,32 @@
       blocks.push(...dayBlocks(d, cap, all, S));
     }
     const open = blocks.filter(b => !b.course);
-    const before = e => open.filter(b => b.d < e).reduce((a, b) => a + b.mins, 0);
-    const capBy = cs.map(c => before(c.exam)), goal = cs.map(() => 0);
-    // חלוקה הוגנת: מוסיפים חצי שעה בכל פעם לקורס שקיבל הכי מעט ביחס לעומס שלו, כל עוד זה אפשרי עד המבחן
+    // לומדים לפי סדר המבחנים: הימים שבין מבחן למבחן שייכים למבחן הבא. רק הקורס שאחריו יכול להקדים לתוכם, כשחסר לו זמן, ולעולם לא ביום שלפני המבחן
+    const total = l => l.reduce((a, b) => a + b.mins, 0), days = l => [...new Set(l.map(b => b.d))].map(d => l.filter(b => b.d === d));
+    const seg = cs.map((c, i) => open.filter(b => b.d < c.exam && (!i || b.d >= cs[i - 1].exam))), size = seg.map(total);
+    const eve = cs.map((c, i) => total(seg[i].filter(b => b.d === addDays(c.exam, -1)))), goal = cs.map(() => 0);
+    const early = g => { const e = g.map(() => 0); for (let i = g.length - 1; i >= 0; i--) { e[i] = Math.max(0, g[i] - size[i] + (e[i + 1] || 0)); if (e[i] > (i ? size[i - 1] - eve[i - 1] : 0)) return null; } return e; };
+    // חלוקה הוגנת: מוסיפים חצי שעה בכל פעם לקורס שקיבל הכי מעט ביחס לעומס שלו, כל עוד זה אפשרי
     for (;;) {
       const order = cs.map((c, i) => i).sort((a, b) => (goal[a] + (credit[cs[a].id] || 0)) / weight(cs[a]) - (goal[b] + (credit[cs[b].id] || 0)) / weight(cs[b]));
-      const pick = order.find(i => { let sum = 0; return cs.every((c, j) => { sum += goal[j] + (j === i ? 30 : 0); return sum <= capBy[j]; }); });
+      const pick = order.find(i => early(goal.map((g, j) => g + (j === i ? 30 : 0))));
       if (pick === undefined) break;
       goal[pick] += 30;
     }
-    const left = goal.slice();
-    for (let i = open.length - 1; i >= 0; i--) {
-      const b = open[i], idx = cs.map((c, j) => j).filter(j => cs[j].exam > b.d);
-      const need = idx.filter(j => left[j] >= b.mins / 2), list = need.length ? need : idx;
-      const day = open.filter(x => x.d === b.d);
-      const eve = examOn[addDays(b.d, 1)];
-      let j = list[0];
-      if (eve) j = cs.indexOf(eve);
-      else if (day.length > 1 && day[day.length - 1] === b && need.length > 1) j = need[1];
-      b.course = cs[j].id; left[j] -= b.mins;
-    }
+    const lead = early(goal);
+    cs.forEach((c, i) => {
+      seg[i].forEach(b => { b.course = c.id; });
+      const next = cs[i + 1]; let need = next ? lead[i + 1] : 0; if (need < 30) return;
+      const give = l => { l.forEach(b => { if (b.course !== next.id) { b.course = next.id; need -= b.mins; } }); }, free = days(seg[i].filter(b => b.d !== addDays(c.exam, -1)));
+      if (free.some(l => l.length > 3)) { // ימים מלאים: בוקר לקורס הקרוב ואחר הצהריים לבא אחריו, ואם זה לא מספיק גם ימים שלמים
+        for (const l of free.slice().reverse()) if (need >= 60) give(l.slice(Math.ceil(l.length / 2)));
+        for (const l of free) if (need >= 60) give(l);
+      } else { // ימים קצרים: יום שלם לכל קורס, לסירוגין, כמה שיותר מאוחר. היומיים שלפני המבחן נשארים לקורס הקרוב
+        const pool = free.length > 3 ? free.slice(0, -1) : free; let k = pool.length - 1; while (k > 0 && total(pool.filter((l, x) => x >= k && (x - k) % 2 === 0).flat()) < need - 30) k--;
+        pool.forEach((l, x) => { if (x >= k && (x - k) % 2 === 0 && need >= 30) give(l); });
+        for (const l of pool.slice().reverse()) if (need >= 60) give(l);
+      }
+    });
     for (const c of cs) {
       const mine = open.filter(b => b.course === c.id), n = mine.length;
       mine.forEach((b, i) => { b.kind = kindAt(i, n, c.split); });
