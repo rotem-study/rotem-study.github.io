@@ -185,3 +185,18 @@ test('זמני לימוד שנכנסו ליומן לא נחשבים אילוץ',
   assert.deepEqual(s.post({ action: 'calendar', from: '2027-01-01', to: '2027-02-01', token: s.token }).events.map(e => e.summary), ['שיעור']);
   s.run('scan()'); assert.equal(s.run("read_(PropertiesService.getScriptProperties().getProperties(), 'scan/calendar').list.length"), 1);
 });
+
+test('זמני הלימוד ביומן עוקבים אחרי הלו"ז, ורק הם', () => {
+  const iso = n => E.addDays(E.iso(new Date()), n), at = (n, h) => { const d = E.toDate(iso(n)); d.setHours(h); return +d; }, M = 'נוסף מאפליקציית הלמידה';
+  const mine = [{ t: 'שיעור', a: at(3, 8), z: at(3, 9) }, { t: '📚 ספר שלי', a: at(3, 10), z: at(3, 11) }, { t: 'אלף: פגישה', a: at(4, 10), z: at(4, 11), desc: M }, { t: '📚 אלף: ישן', a: at(-1, 9), z: at(-1, 10), desc: M }];
+  const cal = [...mine], keep = JSON.stringify(mine), s = makeServer(cal), app = () => cal.filter(e => e.desc === M && e.t.startsWith('📚') && e.a > Date.now()).sort((a, b) => a.a - b.a), pub = () => s.run('publishSoon_()');
+  let t = 5; const sync = o => s.post({ action: 'sync', since: 0, token: s.token, changes: Object.entries(o).map(([p, v]) => ({ p, v, t: ++t })) });
+  assert.equal(pub(), 0); const T = (id, n, start, course = 'a') => ({ id, d: iso(n), start, mins: 60, course, kind: 'learn', topics: [] });
+  sync({ 'courses/a': { id: 'a', name: 'אלף', exam: iso(20), topics: [{ id: 'x', name: 'קבוצות' }] }, 'courses/b': { id: 'b', name: 'בית', exam: iso(21) }, 'tasks/1': T('1', 2, '09:00'), 'tasks/2': T('2', 3, '14:00'), 'tasks/3': T('3', 3, '16:00', 'b') });
+  assert.equal(pub(), 3); assert.deepEqual(app().map(e => e.t), ['📚 אלף: לימוד נושא: קבוצות', '📚 אלף: לימוד נושא: קבוצות', '📚 בית: לימוד נושא, חלק 1 מתוך 1']); assert.equal(app()[1].a, at(3, 14)); assert.equal(pub(), 0);
+  s.props.delete('PUBLISHED'); assert.equal(pub(), 0);
+  const moved = app()[1]; sync({ 'tasks/2': T('2', 5, '11:00') }); assert.equal(pub(), 1); assert.equal(moved.a, at(5, 11)); assert.equal(app().length, 3);
+  sync({ 'tasks/3': null }); assert.equal(pub(), 1); assert.equal(app().length, 2);
+  sync({ 'tasks/1': null, 'tasks/2': null }); assert.equal(pub(), 0); assert.equal(app().length, 2); // לו"ז ריק לא מוחק
+  assert.equal(JSON.stringify(cal.filter(e => mine.includes(e))), keep); s.run('tick()');
+});

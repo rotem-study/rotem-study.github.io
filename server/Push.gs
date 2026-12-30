@@ -87,7 +87,8 @@ function enqueue_(P, all, kind, title, body, url) {
 function wants_(all, kind) { var r = read_(all, 'meta/prefs'), w = r && r.v && r.v.push; return !w || w[kind] !== false; }
 
 // טיימר של כל 10 דקות: תזכורות לימוד לפי הלו"ז, ומה שמחכה בתור
-function tick() {
+function tick() { try { notify_(); } finally { publishSoon_(); } }
+function notify_() {
   var P = PropertiesService.getScriptProperties(), list = subs_(P); if (!list.length) return;
   var now = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM-dd HH:mm').split(' '), m = Engine.mins(now[1]), notes = [], lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {

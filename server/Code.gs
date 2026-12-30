@@ -1,5 +1,5 @@
 // רץ בחשבון גוגל של בעלת האפליקציה. שומר את הלו"ז והסימונים, וקורא מהיומן.
-// ההרשאה ליומן היא calendar.readonly (ראי appsscript.json): הסקריפט לא יכול ליצור, לשנות או למחוק אירועים.
+// ההרשאה ליומן כוללת כתיבה (ראי appsscript.json) רק בשביל publish_, שכותבת ביומן האישי את זמני הלימוד ולא נוגעת בשום אירוע אחר.
 // באותו פרויקט: Engine.gs הוא העתק של site/engine.js, ו-Push.gs שולח את ההתראות.
 // התקנה: ממלאים את SETUP, מריצים את setup מהעורך ופורסים כאפליקציית אינטרנט. טיימרים: scan כל שעה, tick כל 10 דקות.
 var SETUP = { calendar: '', shared: '', keyHash: '', mailHash: '' }; // שם היומן האישי, שם היומן המשותף (אפשר ריק), ו-SHA-256 של מפתח החומר. הסודות עצמם לא נכתבים בקוד
@@ -183,6 +183,45 @@ function adapt_(P, all, list, now, fmt) {
   r.del.forEach(function (id) { one(id, null); }); r.put.forEach(function (t) { one(t.id, t); });
   set.REV = String(rev); P.setProperties(set); Object.keys(set).forEach(function (k) { all[k] = set[k]; });
   return r.n;
+}
+// זמני הלימוד ביומן האישי עוקבים אחרי הלו"ז. נוגעים רק באירועים עתידיים שהאפליקציה הוסיפה: גם 📚 בכותרת וגם החתימה בתיאור
+var MINE = 'נוסף מאפליקציית הלמידה', MAX_WRITES = 200;
+function titles_(s) {
+  var tasks = Object.keys(s.tasks).map(function (k) { return s.tasks[k]; }), plan = {}, topic = function (c, id) { var t = (c && c.topics || []).filter(function (t) { return t.id === id; })[0]; return t && t.name; };
+  Object.keys(s.courses).forEach(function (k) { var a = Engine.assign(tasks, s.courses[k]); Object.keys(a).forEach(function (id) { plan[id] = a[id]; }); });
+  return function (t) {
+    var c = s.courses[t.course], p = plan[t.id] || {}, kind = (Engine.KINDS[t.kind] || { name: 'לימוד' }).name;
+    var names = (t.topics && t.topics.length ? t.topics : p.topics || []).map(function (x) { return topic(c, x); }).filter(Boolean);
+    return '📚 ' + (c ? c.name : 'למידה') + ': ' + (t.title || (names.length ? kind + ': ' + names.join(' + ') : p.part ? kind + ', חלק ' + p.part[0] + ' מתוך ' + p.part[1] : kind));
+  };
+}
+function publish_(P, all, now) {
+  if (all.PUBLISHED === String(all.REV || 0) + '/' + Utilities.formatDate(new Date(now), 'Asia/Jerusalem', 'yyyy-MM-dd')) return 0;
+  var s = state_(all), name = titles_(s), cal = CalendarApp.getCalendarById(P.getProperty('CALENDAR_ID')), tz = 'Asia/Jerusalem';
+  var want = Object.keys(s.tasks).map(function (k) { return s.tasks[k]; }).filter(function (t) { return t.start; }).map(function (t) { var a = +Utilities.parseDate(t.d + ' ' + t.start, tz, 'yyyy-MM-dd HH:mm'); return { a: a, z: a + t.mins * 6e4, t: name(t) }; }).filter(function (x) { return x.a > now; });
+  if (!want.length) return 0; // לו"ז ריק הוא כמעט תמיד תקלה או סוף תקופה, ולא סיבה למחוק
+  var key = function (x) { return x.a + '|' + x.z + '|' + x.t; }, need = {}, extra = [], n = 0; want.forEach(function (x) { need[key(x)] = x; });
+  cal.getEvents(new Date(now), new Date(now + 200 * 864e5)).forEach(function (e) {
+    if (e.isAllDayEvent() || +e.getStartTime() <= now || !STUDY.test(e.getTitle()) || String(e.getDescription()).indexOf(MINE) < 0) return;
+    var x = { a: +e.getStartTime(), z: +e.getEndTime(), t: e.getTitle(), e: e }; if (need[key(x)]) delete need[key(x)]; else extra.push(x);
+  });
+  // אירוע שהתייתר עובר לזמן החדש של אותו קורס. רק מה שנשאר בלי זוג נמחק או נוצר
+  var add = Object.keys(need).map(function (k) { return need[k]; }), course = function (t) { return t.split(': ')[0]; };
+  [function (x, y) { return x.a === y.a && x.z === y.z; }, function (x, y) { return course(x.t) === course(y.t); }].forEach(function (same) {
+    add = add.filter(function (x) {
+      var j = -1; extra.some(function (y, i) { if (same(x, y)) { j = i; return true; } }); if (j < 0 || n >= MAX_WRITES) return true;
+      var y = extra.splice(j, 1)[0]; if (y.a !== x.a || y.z !== x.z) y.e.setTime(new Date(x.a), new Date(x.z)); if (y.t !== x.t) y.e.setTitle(x.t); n++; return false;
+    });
+  });
+  extra.forEach(function (y) { if (n < MAX_WRITES) { y.e.deleteEvent(); n++; } });
+  add.forEach(function (x) { if (n < MAX_WRITES) { cal.createEvent(x.t, new Date(x.a), new Date(x.z), { description: MINE }); n++; } });
+  if (n < MAX_WRITES) P.setProperty('PUBLISHED', String(all.REV || 0) + '/' + Utilities.formatDate(new Date(now), tz, 'yyyy-MM-dd'));
+  return n;
+}
+// כל 10 דקות, אחרי ההתראות. תקלה ביומן לא עוצרת שום דבר אחר
+function publishSoon_() {
+  var P = PropertiesService.getScriptProperties(), lock = LockService.getUserLock(); if (!lock.tryLock(1000)) return 0; // נעילה נפרדת, כדי שהסנכרון לא יחכה ליומן
+  try { return publish_(P, P.getProperties(), Date.now()); } catch (err) { console.error(err); return -1; } finally { lock.releaseLock(); }
 }
 // רק אירועים שעוד לא היו, ובתוך הטווח ששתי הסריקות ראו. אירוע שירד ואירוע שנוסף עם אותו מזהה או שם הם העברה
 function diff_(old, list, now, to) {
