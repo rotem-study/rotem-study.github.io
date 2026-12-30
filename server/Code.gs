@@ -203,8 +203,10 @@ function ours_(P, now) {
 var when_ = function (t) { return +Utilities.parseDate(t.d + ' ' + t.start, 'Asia/Jerusalem', 'yyyy-MM-dd HH:mm'); };
 // אירוע לימוד שהוזז או נמחק ביד ביומן: גם המשימה באפליקציה זזה או נמחקת, והשעה הישנה לא מתמלאת מחדש. מחזיר false אם נמחקו הרבה בבת אחת, ואז לא כותבים כלום
 function learn_(P, all, now, list) {
-  var pub = read_(all, 'scan/pub'), s = state_(all), at = {}, tz = 'Asia/Jerusalem', put = [], skip = []; if (!pub) return true;
+  var pub = read_(all, 'scan/pub'), s = state_(all), at = {}, tz = 'Asia/Jerusalem', put = [], skip = [];
   list.forEach(function (x) { at[x.i] = x; });
+  // בפעם הראשונה אין רישום. אירועים מקובץ הייבוא נושאים במזהה את השעה המקורית, וכך רואים מה הוזז ביד
+  if (!pub) { pub = {}; list.forEach(function (x) { var m = /^(a-(\d{4}-\d\d-\d\d)-(\d\d)(\d\d))@study$/.exec(x.i); if (m) { var a = when_({ d: m[2], start: m[3] + ':' + m[4] }); pub[x.i] = [m[1], a, a + x.z - x.a]; } }); }
   Object.keys(pub).forEach(function (i) {
     var r = pub[i], t = s.tasks[r[0]], x = at[i]; if (r[1] <= now || !t || !t.start || t.done || when_(t) !== r[1] || (x && x.a === r[1] && x.z === r[2])) return;
     skip.push({ d: t.d, start: t.start, mins: t.mins }); if (!x) return put.push([t.id, null]);

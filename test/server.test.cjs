@@ -212,3 +212,10 @@ test('סדר המבחנים: רק הקורס הבא מקדים, ולעולם ל�
   const now = { d: '2027-02-01', m: 0 }, r = E.adapt({ settings: {}, courses: cs, tasks: all.map(t => ({ ...t, done: t.d < now.d })), busy: [{ d: '2027-02-03', s: '09:00', e: '13:00', t: 'רופא' }], was: [], now });
   assert.ok(r); check(r.put.filter(t => t.d >= now.d)); assert.ok(!r.put.some(t => t.d < now.d));
 });
+
+test('הזזה ביד לפני הרישום הראשון נשמרת', () => {
+  const iso = n => E.addDays(E.iso(new Date()), n), at = (n, h) => { const d = E.toDate(iso(n)); d.setHours(h); return +d; }, M = 'נוסף מאפליקציית הלמידה', id = n => 'a-' + iso(n) + '-0900';
+  const cal = [2, 3].map(n => ({ i: id(n) + '@study', t: '📚 אלף: לימוד נושא', a: at(n, n === 3 ? 15 : 9), z: at(n, n === 3 ? 16 : 10), desc: M })), s = makeServer(cal);
+  s.post({ action: 'sync', since: 0, token: s.token, changes: [['courses/a', { id: 'a', name: 'אלף', exam: iso(20) }], ...[2, 3].map(n => ['tasks/' + id(n), { id: id(n), d: iso(n), start: '09:00', mins: 60, course: 'a', kind: 'learn', topics: [], auto: true }])].map(([p, v]) => ({ p, v, t: 5 })) });
+  s.run('publishSoon_()'); const l = Object.fromEntries(s.post({ action: 'sync', since: 0, token: s.token }).changes.map(c => [c.p, c.v])); assert.equal(l['tasks/' + id(3)].start, '15:00'); assert.equal(l['tasks/' + id(2)].start, '09:00'); assert.equal(cal[1].a, at(3, 15)); assert.equal(cal.length, 2);
+});
