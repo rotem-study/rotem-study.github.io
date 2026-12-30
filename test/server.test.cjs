@@ -179,3 +179,9 @@ test('יומן משותף: רק אירוע בצבע לבנדר נחשב', () => 
   s.run('scan()'); assert.deepEqual([...s.run("read_(PropertiesService.getScriptProperties().getProperties(), 'scan/calendar').list.map(e => e.t)")], ['ביחד', 'שיעור']);
   s.run("SETUP.shared = 'missing'"); assert.throws(() => s.run('scan()'), /משותפים/); assert.equal(read().ok, undefined === read().ok ? undefined : false);
 });
+
+test('זמני לימוד שנכנסו ליומן לא נחשבים אילוץ', () => {
+  const ev = (t, h) => ({ t, a: Date.now() + h * 36e5, z: Date.now() + (h + 1) * 36e5 }), s = makeServer([ev('שיעור', 30), ev('📚 קורס: תרגול', 31)]);
+  assert.deepEqual(s.post({ action: 'calendar', from: '2027-01-01', to: '2027-02-01', token: s.token }).events.map(e => e.summary), ['שיעור']);
+  s.run('scan()'); assert.equal(s.run("read_(PropertiesService.getScriptProperties().getProperties(), 'scan/calendar').list.length"), 1);
+});

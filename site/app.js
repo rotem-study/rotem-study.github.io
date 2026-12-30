@@ -385,7 +385,7 @@ async function makePdf() {
 const srcText = q => { const s = q.src || {}; return `\u2068${s.doc || ''}\u2069${s.page ? `, עמ׳ \u2066${s.page}\u2069` : ''}${s.note ? `. ${s.note}` : ''}`; };
 function makeIcs() {
   const z = (d, m) => { const x = E.toDate(d); x.setMinutes(m); return x.toISOString().replace(/[-:]|\.\d+/g, ''); }, q = s => String(s).replace(/([\\;,])/g, '\\$1').replace(/\n/g, '\\n'), now = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//study//HE', ...taskList().filter(t => t.start && !t.done).flatMap(t => ['BEGIN:VEVENT', `UID:${t.id}@study`, `DTSTAMP:${now}`, `DTSTART:${z(t.d, E.mins(t.start))}`, `DTEND:${z(t.d, E.mins(t.start) + t.mins)}`, `SUMMARY:${q((D.courses[t.course]?.name || 'למידה') + ': ' + taskTitle(t))}`, 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n');
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//study//HE', ...taskList().filter(t => t.start && !t.done).flatMap(t => ['BEGIN:VEVENT', `UID:${t.id}@study`, `DTSTAMP:${now}`, `DTSTART:${z(t.d, E.mins(t.start))}`, `DTEND:${z(t.d, E.mins(t.start) + t.mins)}`, `SUMMARY:${q('📚 ' + (D.courses[t.course]?.name || 'למידה') + ': ' + taskTitle(t))}`, 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n');
 }
 
 /* ---------- חלונות עריכה ---------- */

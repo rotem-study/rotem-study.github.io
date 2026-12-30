@@ -123,9 +123,10 @@ function write_(P, all, p, rec) {
 }
 
 // מה שתופס זמן: כל היומן האישי, ומהיומן המשותף רק אירועים בצבע לבנדר. כל צבע אחר שם שייך לבן הזוג ולא נחשב
-var LAVENDER = '1';
+// זמני לימוד שנוספו ליומן מהאפליקציה מתחילים ב-📚. הם הלו"ז עצמו ולא אילוץ, אז מדלגים עליהם
+var LAVENDER = '1', STUDY = /^[\u200e\u200f\s]*📚/;
 function events_(cal, from, to) {
-  var timed = function (e) { return !e.isAllDayEvent(); }, list = cal.getEvents(from, to).filter(timed);
+  var timed = function (e) { return !e.isAllDayEvent() && !STUDY.test(e.getTitle()); }, list = cal.getEvents(from, to).filter(timed);
   if (!list.length || !SETUP.shared) return list;
   var other = CalendarApp.getCalendarsByName(SETUP.shared);
   if (other.length !== 1) throw new Error('נמצאו ' + other.length + ' יומנים משותפים בשם הזה'); // לא ממשיכים בלי המשותפים, כדי שלא ייקבע לימוד עליהם
