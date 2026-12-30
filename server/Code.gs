@@ -195,33 +195,52 @@ function titles_(s) {
     return '📚 ' + (c ? c.name : 'למידה') + ': ' + (t.title || (names.length ? kind + ': ' + names.join(' + ') : p.part ? kind + ', חלק ' + p.part[0] + ' מתוך ' + p.part[1] : kind));
   };
 }
-function publish_(P, all, now) {
-  if (all.PUBLISHED === String(all.REV || 0) + '/' + Utilities.formatDate(new Date(now), 'Asia/Jerusalem', 'yyyy-MM-dd')) return 0;
-  var s = state_(all), name = titles_(s), cal = CalendarApp.getCalendarById(P.getProperty('CALENDAR_ID')), tz = 'Asia/Jerusalem';
-  var want = Object.keys(s.tasks).map(function (k) { return s.tasks[k]; }).filter(function (t) { return t.start; }).map(function (t) { var a = +Utilities.parseDate(t.d + ' ' + t.start, tz, 'yyyy-MM-dd HH:mm'); return { a: a, z: a + t.mins * 6e4, t: name(t) }; }).filter(function (x) { return x.a > now; });
-  if (!want.length) return 0; // לו"ז ריק הוא כמעט תמיד תקלה או סוף תקופה, ולא סיבה למחוק
-  var key = function (x) { return x.a + '|' + x.z + '|' + x.t; }, need = {}, extra = [], n = 0; want.forEach(function (x) { need[key(x)] = x; });
-  cal.getEvents(new Date(now), new Date(now + 200 * 864e5)).forEach(function (e) {
-    if (e.isAllDayEvent() || +e.getStartTime() <= now || !STUDY.test(e.getTitle()) || String(e.getDescription()).indexOf(MINE) < 0) return;
-    var x = { a: +e.getStartTime(), z: +e.getEndTime(), t: e.getTitle(), e: e }; if (need[key(x)]) delete need[key(x)]; else extra.push(x);
+// האירועים העתידיים שהאפליקציה כתבה ביומן
+function ours_(P, now) {
+  return CalendarApp.getCalendarById(P.getProperty('CALENDAR_ID')).getEvents(new Date(now), new Date(now + 200 * 864e5)).filter(function (e) { return !e.isAllDayEvent() && +e.getStartTime() > now && STUDY.test(e.getTitle()) && String(e.getDescription()).indexOf(MINE) >= 0; })
+    .map(function (e) { return { i: e.getId(), a: +e.getStartTime(), z: +e.getEndTime(), t: e.getTitle(), e: e }; });
+}
+var when_ = function (t) { return +Utilities.parseDate(t.d + ' ' + t.start, 'Asia/Jerusalem', 'yyyy-MM-dd HH:mm'); };
+// אירוע לימוד שהוזז או נמחק ביד ביומן: גם המשימה באפליקציה זזה או נמחקת, והשעה הישנה לא מתמלאת מחדש. מחזיר false אם נמחקו הרבה בבת אחת, ואז לא כותבים כלום
+function learn_(P, all, now, list) {
+  var pub = read_(all, 'scan/pub'), s = state_(all), at = {}, tz = 'Asia/Jerusalem', put = [], skip = []; if (!pub) return true;
+  list.forEach(function (x) { at[x.i] = x; });
+  Object.keys(pub).forEach(function (i) {
+    var r = pub[i], t = s.tasks[r[0]], x = at[i]; if (r[1] <= now || !t || !t.start || t.done || when_(t) !== r[1] || (x && x.a === r[1] && x.z === r[2])) return;
+    skip.push({ d: t.d, start: t.start, mins: t.mins }); if (!x) return put.push([t.id, null]);
+    var n = {}; Object.keys(t).forEach(function (k) { n[k] = t[k]; }); n.d = Utilities.formatDate(new Date(x.a), tz, 'yyyy-MM-dd'); n.start = Utilities.formatDate(new Date(x.a), tz, 'HH:mm'); n.mins = Math.round((x.z - x.a) / 6e4); n.auto = false; put.push([t.id, n]);
   });
-  // אירוע שהתייתר עובר לזמן החדש של אותו קורס. רק מה שנשאר בלי זוג נמחק או נוצר
-  var add = Object.keys(need).map(function (k) { return need[k]; }), course = function (t) { return t.split(': ')[0]; };
-  [function (x, y) { return x.a === y.a && x.z === y.z; }, function (x, y) { return course(x.t) === course(y.t); }].forEach(function (same) {
+  if (put.filter(function (x) { return !x[1]; }).length > 5) return false;
+  if (!put.length) return true;
+  var rev = Number(all.REV || 0), one = function (path, v) { var old = read_(all, path); write_(P, all, path, { v: v, t: Math.max(now, old ? old.t + 1 : 0), r: ++rev }); };
+  put.forEach(function (x) { one('tasks/' + x[0], x[1]); }); one('meta/skips', { items: ((s.meta.skips && s.meta.skips.items) || []).concat(skip).slice(-60) });
+  P.setProperty('REV', String(rev)); all.REV = String(rev); return true;
+}
+function publish_(P, all, now, extra) {
+  var s = state_(all), name = titles_(s), cal = CalendarApp.getCalendarById(P.getProperty('CALENDAR_ID'));
+  var want = Object.keys(s.tasks).map(function (k) { return s.tasks[k]; }).filter(function (t) { return t.start; }).map(function (t) { var a = when_(t); return { id: t.id, a: a, z: a + t.mins * 6e4, t: name(t) }; }).filter(function (x) { return x.a > now; });
+  if (!want.length) return 0; // לו"ז ריק הוא כמעט תמיד תקלה או סוף תקופה, ולא סיבה למחוק
+  var pub = {}, n = 0, add = want, course = function (t) { return t.split(': ')[0]; }, mark = function (i, x) { pub[i] = [x.id, x.a, x.z]; };
+  // קודם מה שכבר במקום, אחר כך אירוע שהתייתר עובר לזמן החדש של אותו קורס. רק מה שנשאר בלי זוג נמחק או נוצר
+  [function (x, y) { return x.a === y.a && x.z === y.z && x.t === y.t; }, function (x, y) { return x.a === y.a && x.z === y.z; }, function (x, y) { return course(x.t) === course(y.t); }].forEach(function (same) {
     add = add.filter(function (x) {
-      var j = -1; extra.some(function (y, i) { if (same(x, y)) { j = i; return true; } }); if (j < 0 || n >= MAX_WRITES) return true;
-      var y = extra.splice(j, 1)[0]; if (y.a !== x.a || y.z !== x.z) y.e.setTime(new Date(x.a), new Date(x.z)); if (y.t !== x.t) y.e.setTitle(x.t); n++; return false;
+      var j = -1; extra.some(function (y, i) { if (same(x, y)) { j = i; return true; } }); if (j < 0) return true;
+      var y = extra[j], time = y.a !== x.a || y.z !== x.z, title = y.t !== x.t; if ((time || title) && n >= MAX_WRITES) return true;
+      extra.splice(j, 1); if (time) y.e.setTime(new Date(x.a), new Date(x.z)); if (title) y.e.setTitle(x.t); if (time || title) n++; mark(y.i, x); return false;
     });
   });
   extra.forEach(function (y) { if (n < MAX_WRITES) { y.e.deleteEvent(); n++; } });
-  add.forEach(function (x) { if (n < MAX_WRITES) { cal.createEvent(x.t, new Date(x.a), new Date(x.z), { description: MINE }); n++; } });
-  if (n < MAX_WRITES) P.setProperty('PUBLISHED', String(all.REV || 0) + '/' + Utilities.formatDate(new Date(now), tz, 'yyyy-MM-dd'));
-  return n;
+  add.forEach(function (x) { if (n < MAX_WRITES) { mark(cal.createEvent(x.t, new Date(x.a), new Date(x.z), { description: MINE }).getId(), x); n++; } });
+  write_(P, all, 'scan/pub', pub); return n;
 }
 // כל 10 דקות, אחרי ההתראות. תקלה ביומן לא עוצרת שום דבר אחר
 function publishSoon_() {
-  var P = PropertiesService.getScriptProperties(), lock = LockService.getUserLock(); if (!lock.tryLock(1000)) return 0; // נעילה נפרדת, כדי שהסנכרון לא יחכה ליומן
-  try { return publish_(P, P.getProperties(), Date.now()); } catch (err) { console.error(err); return -1; } finally { lock.releaseLock(); }
+  var P = PropertiesService.getScriptProperties(), mine = LockService.getUserLock(), lock = LockService.getScriptLock(), now = Date.now(), all, list; if (!mine.tryLock(1000)) return 0;
+  try {
+    list = ours_(P, now); lock.waitLock(20000); // הנעילה של הסנכרון רק בזמן שמשימות משתנות, לא בזמן הכתיבה ליומן
+    try { all = P.getProperties(); if (!learn_(P, all, now, list)) { console.warn('אירועי לימוד רבים נמחקו מהיומן, לא כותבים'); return 0; } } finally { lock.releaseLock(); }
+    return publish_(P, all, now, list);
+  } catch (err) { console.error(err); return -1; } finally { mine.releaseLock(); }
 }
 // רק אירועים שעוד לא היו, ובתוך הטווח ששתי הסריקות ראו. אירוע שירד ואירוע שנוסף עם אותו מזהה או שם הם העברה
 function diff_(old, list, now, to) {

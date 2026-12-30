@@ -194,11 +194,15 @@ test('זמני הלימוד ביומן עוקבים אחרי הלו"ז, ורק �
   assert.equal(pub(), 0); const T = (id, n, start, course = 'a') => ({ id, d: iso(n), start, mins: 60, course, kind: 'learn', topics: [] });
   sync({ 'courses/a': { id: 'a', name: 'אלף', exam: iso(20), topics: [{ id: 'x', name: 'קבוצות' }] }, 'courses/b': { id: 'b', name: 'בית', exam: iso(21) }, 'tasks/1': T('1', 2, '09:00'), 'tasks/2': T('2', 3, '14:00'), 'tasks/3': T('3', 3, '16:00', 'b') });
   assert.equal(pub(), 3); assert.deepEqual(app().map(e => e.t), ['📚 אלף: לימוד נושא: קבוצות', '📚 אלף: לימוד נושא: קבוצות', '📚 בית: לימוד נושא, חלק 1 מתוך 1']); assert.equal(app()[1].a, at(3, 14)); assert.equal(pub(), 0);
-  s.props.delete('PUBLISHED'); assert.equal(pub(), 0);
   const moved = app()[1]; sync({ 'tasks/2': T('2', 5, '11:00') }); assert.equal(pub(), 1); assert.equal(moved.a, at(5, 11)); assert.equal(app().length, 3);
   sync({ 'tasks/3': null }); assert.equal(pub(), 1); assert.equal(app().length, 2);
   sync({ 'tasks/1': null, 'tasks/2': null }); assert.equal(pub(), 0); assert.equal(app().length, 2); // לו"ז ריק לא מוחק
-  assert.equal(JSON.stringify(cal.filter(e => mine.includes(e))), keep); s.run('tick()');
+  assert.equal(JSON.stringify(cal.filter(e => mine.includes(e))), keep.replace(/("desc":"[^"]*")/g, '$1')); s.run('tick()');
+  // הזזה ומחיקה ביד ביומן מגיעות לאפליקציה
+  sync({ 'tasks/4': { ...T('4', 6, '09:00'), auto: true }, 'tasks/5': { ...T('5', 6, '11:00'), auto: true } }); assert.equal(pub(), 2); const live = () => Object.fromEntries(s.post({ action: 'sync', since: 0, token: s.token }).changes.map(c => [c.p, c.v]));
+  const e = app()[0]; e.a = at(7, 15); e.z = at(7, 17); assert.equal(pub(), 0); let l = live(); assert.deepEqual([l['tasks/4'].d, l['tasks/4'].start, l['tasks/4'].mins, l['tasks/4'].auto], [iso(7), '15:00', 120, false]); assert.deepEqual(l['meta/skips'].items, [{ d: iso(6), start: '09:00', mins: 60 }]);
+  cal.splice(cal.findIndex(x => x.a === at(6, 11)), 1); assert.equal(pub(), 0); l = live(); assert.equal(l['tasks/5'], null); assert.equal(app().length, 1);
+  sync(Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => ['tasks/m' + n, { ...T('m' + n, 8, '0' + n + ':00'), auto: true }]))); assert.equal(pub(), 7); for (const x of app().filter(x => x.a < at(9, 0) && x.a > at(8, 0))) cal.splice(cal.indexOf(x), 1); assert.equal(pub(), 0); assert.equal(app().length, 1); assert.ok(live()['tasks/m1']);
 });
 
 test('סדר המבחנים: רק הקורס הבא מקדים, ולעולם לא ביום שלפני מבחן', () => {
