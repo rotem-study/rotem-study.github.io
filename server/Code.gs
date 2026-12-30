@@ -2,7 +2,7 @@
 // ההרשאה ליומן היא calendar.readonly (ראי appsscript.json): הסקריפט לא יכול ליצור, לשנות או למחוק אירועים.
 // באותו פרויקט: Engine.gs הוא העתק של site/engine.js, ו-Push.gs שולח את ההתראות.
 // התקנה: ממלאים את SETUP, מריצים את setup מהעורך ופורסים כאפליקציית אינטרנט. טיימרים: scan כל שעה, tick כל 10 דקות.
-var SETUP = { calendar: '', keyHash: '', mailHash: '' }; // שם היומן, ו-SHA-256 של מפתח החומר. הסודות עצמם לא נכתבים בקוד
+var SETUP = { calendar: '', shared: '', keyHash: '', mailHash: '' }; // שם היומן האישי, שם היומן המשותף (אפשר ריק), ו-SHA-256 של מפתח החומר. הסודות עצמם לא נכתבים בקוד
 // דף הכניסה נפרס בנפרד, מאותו פרויקט, עם גישה "רק אני": Google עצמה מוודאת שזה החשבון של בעלת האפליקציה.
 // לפריסה הזאת (ורק לה) שומרים גרסה עם true, ואז מחזירים ל-false. בפריסה הפתוחה doGet לא עושה כלום.
 var LOGIN_PAGE = false, APP = 'https://rotem-study.github.io/';
@@ -122,19 +122,29 @@ function write_(P, all, p, rec) {
   while (all[k = 'D:' + p + '#' + n++] !== undefined) { P.deleteProperty(k); delete all[k]; }
 }
 
+// מה שתופס זמן: כל היומן האישי, ומהיומן המשותף רק אירועים בצבע לבנדר. כל צבע אחר שם שייך לבן הזוג ולא נחשב
+var LAVENDER = '1';
+function events_(cal, from, to) {
+  var timed = function (e) { return !e.isAllDayEvent(); }, list = cal.getEvents(from, to).filter(timed);
+  if (!list.length || !SETUP.shared) return list;
+  var other = CalendarApp.getCalendarsByName(SETUP.shared);
+  if (other.length !== 1) throw new Error('נמצאו ' + other.length + ' יומנים משותפים בשם הזה'); // לא ממשיכים בלי המשותפים, כדי שלא ייקבע לימוד עליהם
+  return list.concat(other[0].getEvents(from, to).filter(function (e) { return timed(e) && e.getColor() === LAVENDER; })).sort(function (a, b) { return a.getStartTime() - b.getStartTime(); });
+}
+
 function calendar_(P, q) {
   var cal = CalendarApp.getCalendarById(P.getProperty('CALENDAR_ID')), day = /^\d{4}-\d\d-\d\d$/;
   if (!cal || !day.test(q.from) || !day.test(q.to)) return { ok: false, error: 'server_not_connected' };
   var tz = 'Asia/Jerusalem', f = function (d) { return { dateTime: Utilities.formatDate(d, tz, "yyyy-MM-dd'T'HH:mm:ss") }; };
   var at = function (s) { return Utilities.parseDate(s + ' 00:00', tz, 'yyyy-MM-dd HH:mm'); };
-  return { ok: true, events: cal.getEvents(at(q.from), at(q.to)).filter(function (e) { return !e.isAllDayEvent(); }).map(function (e) { return { summary: e.getTitle(), start: f(e.getStartTime()), end: f(e.getEndTime()) }; }) };
+  return { ok: true, events: events_(cal, at(q.from), at(q.to)).map(function (e) { return { summary: e.getTitle(), start: f(e.getStartTime()), end: f(e.getEndTime()) }; }) };
 }
 
 // סריקת היומן: טיימר של Apps Script מפעיל את scan כל שעה. קורא בלבד, ומשווה לסריקה הקודמת. שינויים מגיעים לאפליקציה בסנכרון
 function scan() {
   var P = PropertiesService.getScriptProperties(), cal = CalendarApp.getCalendarById(P.getProperty('CALENDAR_ID')), tz = 'Asia/Jerusalem', now = Date.now(), to = now + 150 * 864e5;
   if (!cal) throw new Error('היומן לא נמצא');
-  var list = cal.getEvents(new Date(now), new Date(to)).filter(function (e) { return !e.isAllDayEvent(); }).map(function (e) { return { i: e.getId(), t: e.getTitle(), a: +e.getStartTime(), z: +e.getEndTime() }; });
+  var list = events_(cal, new Date(now), new Date(to)).map(function (e) { return { i: e.getId(), t: e.getTitle(), a: +e.getStartTime(), z: +e.getEndTime() }; });
   if (!list.length) throw new Error('היומן חזר ריק, לא משווים');
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {

@@ -171,3 +171,11 @@ test('שעות ליום מסוים גוברות על השעות הרגילות',
   const cs = [{ id: 'a', name: 'אלף', exam: '2027-01-26', load: 3 }], on = (days, d) => E.build({ settings: { days }, courses: cs }).filter(t => t.d === d).reduce((n, t) => n + t.mins, 0);
   assert.equal(on({}, '2027-01-15'), 240); assert.equal(on({ '2027-01-15': 60 }, '2027-01-15'), 60); assert.equal(on({ '2027-01-16': 300 }, '2027-01-16'), 300); assert.equal(on({ '2027-01-15': 0 }, '2027-01-15'), 0);
 });
+
+test('יומן משותף: רק אירוע בצבע לבנדר נחשב', () => {
+  const ev = (t, h, c, all) => ({ t, a: Date.now() + h * 36e5, z: Date.now() + (h + 1) * 36e5, c, all }), s = makeServer([ev('שיעור', 30, '11')], [ev('שלו', 26, '11'), ev('בלי צבע', 27), ev('ביחד', 28, '1'), ev('יום שלם', 29, '1', true)]);
+  const read = () => s.post({ action: 'calendar', from: '2027-01-01', to: '2027-02-01', token: s.token }), names = () => read().events.map(e => e.summary);
+  assert.deepEqual(names(), ['שיעור']); s.run("SETUP.shared = 'both'"); assert.deepEqual(names(), ['ביחד', 'שיעור']);
+  s.run('scan()'); assert.deepEqual([...s.run("read_(PropertiesService.getScriptProperties().getProperties(), 'scan/calendar').list.map(e => e.t)")], ['ביחד', 'שיעור']);
+  s.run("SETUP.shared = 'missing'"); assert.throws(() => s.run('scan()'), /משותפים/); assert.equal(read().ok, undefined === read().ok ? undefined : false);
+});
