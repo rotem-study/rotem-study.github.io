@@ -219,3 +219,12 @@ test('הזזה ביד לפני הרישום הראשון נשמרת', () => {
   s.post({ action: 'sync', since: 0, token: s.token, changes: [['courses/a', { id: 'a', name: 'אלף', exam: iso(20) }], ...[2, 3].map(n => ['tasks/' + id(n), { id: id(n), d: iso(n), start: '09:00', mins: 60, course: 'a', kind: 'learn', topics: [], auto: true }])].map(([p, v]) => ({ p, v, t: 5 })) });
   s.run('publishSoon_()'); const l = Object.fromEntries(s.post({ action: 'sync', since: 0, token: s.token }).changes.map(c => [c.p, c.v])); assert.equal(l['tasks/' + id(3)].start, '15:00'); assert.equal(l['tasks/' + id(2)].start, '09:00'); assert.equal(cal[1].a, at(3, 15)); assert.equal(cal.length, 2);
 });
+
+test('need: קורס שחייב שעות מקבל אותן, גם בהתאמה, וביום מבחן לומדים רק אחריו', () => {
+  const cs = [['a', '2027-01-26'], ['b', '2027-02-07'], ['c', '2027-02-11'], ['d', '2027-02-14']].map(([id, exam]) => ({ id, name: 'קורס-' + id, exam, time: '09:00', end: '12:00', load: 3 })); cs[3].need = 2880;
+  const S = { days: { '2027-02-07': 240, '2027-02-11': 240 } }, sum = l => l.filter(t => t.course === 'd').reduce((n, t) => n + t.mins, 0), base = E.build({ settings: S, courses: cs });
+  const check = l => { assert.ok(Math.abs(sum(l) - 2880) < 60, sum(l)); for (const t of l.filter(t => cs.some(c => c.exam === t.d))) assert.ok(t.start >= '14:00' && t.course === 'd'); for (const c of cs) assert.ok(l.filter(t => t.d === E.addDays(c.exam, -1)).every(t => t.course === c.id)); };
+  check(base); assert.ok(base.some(t => t.course === 'c' && t.d === '2027-02-09'));
+  const r = E.adapt({ settings: S, courses: cs, tasks: base, was: [], now: { d: '2027-01-27', m: 0 }, busy: [{ d: '2027-02-12', s: '08:00', e: '20:00', t: 'אירוע' }] }), gone = new Set([...r.del, ...r.put.map(t => t.id)]);
+  check(base.filter(t => !gone.has(t.id)).concat(r.put));
+});

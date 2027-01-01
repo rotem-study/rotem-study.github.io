@@ -42,7 +42,7 @@
     return out.sort((x, y) => x.start < y.start ? -1 : 1);
   }
 
-  // כוונון שלא מופיע בטפסים. בקורס: share = משקל מדויק במקום load, day = דקות ביום כשזה הקורס היחיד שנשאר, split = איפה נגמר הלימוד ואיפה התרגול.
+  // כוונון שלא מופיע בטפסים. בקורס: share = משקל מדויק במקום load, need = דקות שהקורס חייב לקבל, day = דקות ביום כשזה הקורס היחיד שנשאר, split = איפה נגמר הלימוד ואיפה התרגול.
   // בנושא: w = משקל מדויק במקום גודל כפול קושי, drill = דקות תרגול שמוקדשות רק לו
   const weight = c => c.share || c.load || 3, topicWeight = t => t.w || (t.size || 3) * (t.hard || 3);
 
@@ -65,6 +65,8 @@
       if (examOn[d]) {
         const c = examOn[d];
         if (mins(c.time || '09:00') >= 780 && !keep.some(k => k.d === d)) blocks.push({ d, start: '10:00', mins: 45, course: c.id, kind: 'warm' });
+        // אחר הצהריים של יום מבחן פנוי, אלא אם נקבעו לו שעות: אז לומדים למבחן הבא, משעתיים אחרי סוף המבחן
+        if (S.days?.[d] && c.end) blocks.push(...dayBlocks(d, S.days[d] - keep.filter(k => k.d === d).reduce((a, k) => a + k.mins, 0), all.concat({ d, s: '00:00', e: hhmm(Math.min(1439, mins(c.end) + 120)), t: '', tight: true }), S));
         continue;
       }
       const wk = toDate(d).getDay();
@@ -74,16 +76,26 @@
       cap -= keep.filter(k => k.d === d).reduce((a, k) => a + k.mins, 0);
       blocks.push(...dayBlocks(d, cap, all, S));
     }
-    const open = blocks.filter(b => !b.course);
+    const every = blocks.filter(b => !b.course);
     // לומדים לפי סדר המבחנים: הימים שבין מבחן למבחן שייכים למבחן הבא. רק הקורס שאחריו יכול להקדים לתוכם, כשחסר לו זמן, ולעולם לא ביום שלפני המבחן
     const total = l => l.reduce((a, b) => a + b.mins, 0), days = l => [...new Set(l.map(b => b.d))].map(d => l.filter(b => b.d === d));
-    const seg = cs.map((c, i) => open.filter(b => b.d < c.exam && (!i || b.d >= cs[i - 1].exam))), size = seg.map(total);
-    const eve = cs.map((c, i) => total(seg[i].filter(b => b.d === addDays(c.exam, -1)))), goal = cs.map(() => 0);
+    const part = (l, i) => l.filter(b => b.d < cs[i].exam && (!i || b.d >= cs[i - 1].exam)), calm = (l, i) => l.filter(b => b.d !== addDays(cs[i].exam, -1));
+    // קורס עם need מקבל קודם את הדקות האלה, מהסוף להתחלה: הימים שלו, ואז אחר הצהריים בימים של שני הקורסים שלפניו, כך שהם נשארים בבוקר עד המבחן שלהם
+    cs.forEach((c, i) => {
+      if (!c.need) return;
+      let n = c.need - (credit[c.id] || 0) - keep.filter(k => k.course === c.id && !k.done).reduce((a, k) => a + k.mins, 0);
+      const take = l => l.slice().reverse().forEach(b => { if (!b.course && n >= 45) { b.course = c.id; n -= b.mins; } });
+      const half = l => days(l).flatMap(x => x.length > 2 ? x.slice(Math.ceil(x.length / 2)) : x);
+      take(part(every, i)); if (i > 0) take(half(calm(part(every, i - 1), i - 1))); if (i > 1) take(half(calm(part(every, i - 2), i - 2)));
+    });
+    const open = every.filter(b => !b.course), busyDay = new Set(every.filter(b => b.course).map(b => b.d));
+    const seg = cs.map((c, i) => part(open, i)), size = seg.map(total);
+    const eve = cs.map((c, i) => total(seg[i].filter(b => b.d === addDays(c.exam, -1) || busyDay.has(b.d)))), goal = cs.map(() => 0);
     const early = g => { const e = g.map(() => 0); for (let i = g.length - 1; i >= 0; i--) { e[i] = Math.max(0, g[i] - size[i] + (e[i + 1] || 0)); if (e[i] > (i ? size[i - 1] - eve[i - 1] : 0)) return null; } return e; };
     // חלוקה הוגנת: מוסיפים חצי שעה בכל פעם לקורס שקיבל הכי מעט ביחס לעומס שלו, כל עוד זה אפשרי
     for (;;) {
       const order = cs.map((c, i) => i).sort((a, b) => (goal[a] + (credit[cs[a].id] || 0)) / weight(cs[a]) - (goal[b] + (credit[cs[b].id] || 0)) / weight(cs[b]));
-      const pick = order.find(i => early(goal.map((g, j) => g + (j === i ? 30 : 0))));
+      const pick = order.find(i => !cs[i].need && early(goal.map((g, j) => g + (j === i ? 30 : 0))));
       if (pick === undefined) break;
       goal[pick] += 30;
     }
@@ -91,7 +103,7 @@
     cs.forEach((c, i) => {
       seg[i].forEach(b => { b.course = c.id; });
       const next = cs[i + 1]; let need = next ? lead[i + 1] : 0; if (need < 30) return;
-      const give = l => { l.forEach(b => { if (b.course !== next.id) { b.course = next.id; need -= b.mins; } }); }, free = days(seg[i].filter(b => b.d !== addDays(c.exam, -1)));
+      const give = l => { l.forEach(b => { if (b.course !== next.id) { b.course = next.id; need -= b.mins; } }); }, free = days(calm(seg[i], i).filter(b => !busyDay.has(b.d))); // ביום שכבר יש בו שני קורסים לא מוסיפים שלישי
       if (free.some(l => l.length > 3)) { // ימים מלאים: בוקר לקורס הקרוב ואחר הצהריים לבא אחריו, ואם זה לא מספיק גם ימים שלמים
         for (const l of free.slice().reverse()) if (need >= 60) give(l.slice(Math.ceil(l.length / 2)));
         for (const l of free) if (need >= 60) give(l);
@@ -102,7 +114,7 @@
       }
     });
     for (const c of cs) {
-      const mine = open.filter(b => b.course === c.id), n = mine.length;
+      const mine = every.filter(b => b.course === c.id), n = mine.length;
       mine.forEach((b, i) => { b.kind = kindAt(i, n, c.split); });
     }
     return blocks.sort((a, b) => a.d + a.start < b.d + b.start ? -1 : 1)
